@@ -63,23 +63,31 @@ Rules that keep the gestures apart:
   buttons sit below it (`overlay::kZoneHeight`). While a full-screen panel is open the zone keeps
   between the back button and the two header buttons (`overlay::fit_zone()`, 94 px wide at 320 px):
   on the JC3248W535 it would cover most of the history button.
-* **While a panel slides in, nothing takes taps**: a clear cover over the whole screen until the
-  slide ends, over the page beside a full-screen panel, the dialog's veil and the panel's own
-  parts (a quick second tap hit a stepper as it passed under the finger). A finger still on the
-  cover when the slide ends is dead until it lifts. The cover is found also by a tap that waited
-  in the touch queue while the panel was built: every read of a pointer with the finger down
-  lays the screen out before LVGL looks under the finger (`hc::ui::start` wraps the reads, the
-  Windows version's too).
-* **A double tap is two taps that both end within 300 ms** (the second release at most 300 ms
-  after the first). A second tap lifted later is no double tap: a slow or impatient second tap
-  never locks, unlocks or runs anything. The single tap's action (open the panel, toggle) runs
-  at the end of the 300 ms, and a finger that is down on the tile then is dead until it lifts:
-  its release toggles nothing and opens nothing again (`lv_indev_wait_release`).
-* **One panel at a time**: while a panel is open, no tile opens another (a tap on a lock tile
-  whose 300 ms run out after another tile's panel opened). Any touch that is down when a panel
-  opens is dead until it lifts.
-* A dimmer's drag that starts within 300 ms of a tap on it cancels the tap: the level is set, no
-  panel opens. A drag that a panel cuts off sends no level.
+* **While a page or a panel slides in, nothing takes taps**: a clear cover over the whole screen
+  until the slide ends (250 ms). It lies over the page beside a full-screen panel, the dialog's
+  veil and the panel's own parts (a quick second tap hit a stepper as it passed under the
+  finger), and over both pages of a page change (a tap hit the tile that passed under the
+  finger: another switch, the back tile). A finger still on the cover when the slide ends does
+  nothing until it lifts. The cover is found also by a tap that waited in the touch queue while
+  the page or the panel was built: every read of a pointer with the finger down lays the screen
+  out before LVGL looks under the finger (`hc::ui::start` wraps the reads, the Windows
+  version's too).
+* **The tap of a tile with a double tap waits 300 ms** (`tiles_gestures.cpp`: one waiting tile
+  and one timer for the whole dashboard, no time is compared). A second tap on the same tile
+  before the timer runs is the double tap; else the timer runs the tap: the switch toggles, the
+  panel opens.
+* **A finger that came down on the tile again and is still there when the 300 ms have passed**
+  makes no double tap and no new tap: the tap acts, and that finger does nothing more until it
+  lifts (`theme::drop_touch`). So a slow second tap opens the panel once and locks, unlocks or
+  runs nothing. LVGL reads a pointer every 30 ms: the timer first reads what the finger did
+  until now (a second press in the last moments of the wait was missed, and a switch toggled
+  twice).
+* **The wait is over when the finger moves on**: a tap on another tile, a dimmer's drag, a page
+  that changes. A tile that toggles on a tap toggles then; a panel does not open any more (it
+  opened behind the media browser, or over the page that came). A swipe that starts on a switch
+  just tapped goes on: the switch toggles and the page goes back.
+* **One panel at a time**: while a panel is open, no tile opens another. Any touch that is down
+  when a panel opens does nothing more until it lifts.
 * `python tools/test_gestures.py` replays these cases in the Windows version with exact times, at
   the sizes of the three boards (README, "The UI on the PC").
 * While the dashboard is edited the pull-down is off; the alert strip shows only event messages
@@ -120,4 +128,7 @@ of two fingers closer than about 3 cm. The Windows version has one pointer (the 
 
 ## 6. Open points
 
-* None.
+* Taps that wait in the touch queue together are read back to back. After a stall of LVGL of
+  0.2 s or more on a page at rest, two slow taps on a tile would count as a double tap. The
+  times a page or a panel is built and slides in are covered (the cover takes those taps); no
+  other stall of that length was measured (2026-11-10, JC3248W535).

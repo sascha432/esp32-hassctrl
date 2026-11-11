@@ -48,7 +48,7 @@ In that boot:
 * the sample backend prints nothing, the backlight is the board's. `bench trace` turns its lines
   on (`bench trace off` off again): the page and panel the UI shows, the actions it sends, as in
   the Windows version. With the console's `touch down`/`touch up` that tests taps on the board
-  without acting on a real device.
+  without acting on a real device. `bench run` turns the lines off again.
 
 `bench run` then runs the scenes. While they run the ESP-IDF log is down to errors and the
 performance monitor in the corner is hidden; the result lines are collected in PSRAM and printed

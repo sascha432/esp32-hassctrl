@@ -147,11 +147,7 @@ Frame frame_of(lv_obj_t *root, lv_coord_t width, lv_coord_t height, bool with_ac
 
 void on_back(lv_event_t *)
 {
-    // the weather panel's forecast page goes back to the panel first
-    if (weather_panel::back()) {
-        return;
-    }
-    dashboard::close_panel();
+    back();
 }
 
 // the panel at `progress` of its slide: the dialog from above the screen down to the middle, the
@@ -173,13 +169,9 @@ void remove_guard()
     if (g.guard == nullptr) {
         return;
     }
-    // A finger that is still down on the cover stays dead until it lifts: LVGL would look under
+    // A finger that is still down on the cover does nothing until it lifts: LVGL would look under
     // it again once the cover is gone, and its release would tap the panel's part there.
-    for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {
-        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && indev->proc.types.pointer.act_obj == g.guard) {
-            lv_indev_wait_release(indev);
-        }
-    }
+    t::drop_touch(g.guard);
     lv_obj_del(g.guard);
 }
 
@@ -638,6 +630,15 @@ void build(lv_obj_t *parent, core::TileIndex tile, bool appear)
     if (appear) {
         slide(true);
     }
+}
+
+void back()
+{
+    // the weather panel's forecast page goes back to the panel first
+    if (weather_panel::back()) {
+        return;
+    }
+    dashboard::close_panel();
 }
 
 void close()

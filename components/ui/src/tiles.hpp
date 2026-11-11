@@ -87,8 +87,6 @@ struct View {
     lv_coord_t press_y = 0;
     bool dragging = false;
     int drag_level = 0;          // dimmer, percent while dragging
-    uint32_t last_tap = 0;
-    lv_timer_t *tap_timer = nullptr;
     float step_target = 0;       // climate, while the steps are collected
     lv_timer_t *send_timer = nullptr;
 };
@@ -146,5 +144,12 @@ void show_image(View &view, const core::Image &image);
 
 // Draws the view from its entity's state; `pending` is the action on its way, or nullptr.
 void update(View &view, const core::Layout &layout, const core::EntityState &state, const core::Expectation *pending);
+
+// The tap of a tile that also has a double tap waits for the double tap's time
+// (tiles_gestures.cpp). settle(): the finger has moved on (another tile, a drag, the page changes),
+// the wait is over: a tile that toggles on a tap toggles now, a panel does not open any more.
+void settle();
+// the view goes: its tap waits no longer
+void forget(const View &view);
 
 } // namespace hc::ui::tiles

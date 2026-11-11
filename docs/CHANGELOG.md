@@ -12,8 +12,10 @@ gone under Removed. Updated in the same commit as the change ([CLAUDE.md](../CLA
 Fixed
 
 * A second tap lifted after 300 ms no longer opens a lock's, timer's, automation's or dimmer's
-  panel twice or toggles a switch twice; it locks or runs nothing either. A panel that slides in
-  takes no taps, also on its own steppers; only one panel opens at a time.
+  panel twice or toggles a switch twice; it locks or runs nothing either. A panel or a page that
+  slides in takes no taps; only one panel opens at a time.
+* A lock, timer, automation or dimmer tap followed by another tile within 0.3 s no longer opens
+  its panel behind or over the next page; a swipe that starts on a switch just tapped is kept.
 * Weather panel: back from the forecast page and an hourly forecast that arrives no longer freeze
   the JC3248W535 for 0.7 s (now 0.1 s); the panel's forecast is drawn by one object.
 

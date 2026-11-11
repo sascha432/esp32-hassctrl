@@ -8,8 +8,9 @@ asks of Home Assistant: which panel it opens, which action it sends.
     python tools/test_gestures.py --exe PATH   another build of the simulator (an older tree)
     python tools/test_gestures.py --list       the cases and their steps
 
-Every case runs hc_sim.exe without a window on host/sim/gestures/hass.yaml, as the JC4880P443C
-(panels are dialogs), the WT32-SC01 and the JC3248W535 (full-screen panels that slide in). The
+Every case runs hc_sim.exe without a window on host/sim/gestures/hass.yaml (a page of tiles and
+a swipe page behind its area tile), as the JC4880P443C (panels are dialogs), the WT32-SC01 and
+the JC3248W535 (full-screen panels that slide in). The
 simulator's clock only moves with the steps and its pointer is read every 30 ms, so a case gives
 the same result every time. A second tap "inside" the tiles' double tap window of 300 ms comes
 down about 150 ms after the first, one "after" it about 450 ms.
@@ -26,11 +27,15 @@ from msvc import ROOT
 SIM = ROOT / "build" / "sim" / "hc_sim.exe"
 DASHBOARD = ROOT / "host" / "sim" / "gestures" / "hass.yaml"
 SIZES = ("p4", "wt32", "jc3248")
-# the tiles of the dashboard, in its order: a panel is named by its tile
-TILES = ("Gate", "Ceiling", "Lamp", "Hearth", "Timer", "Alarm", "Weather", "Moonbase")
+# the tiles of the dashboard, in its order: a panel is named by its tile. MAIN are on the first
+# page, ROOM on the swipe page behind the area tile "Room".
+MAIN = ("Gate", "Ceiling", "Lamp", "Hearth", "Timer", "Alarm", "Weather", "Moon", "Media", "Room")
+ROOM = ("Fan", "Spare", "Pump", "Heater")
+TILES = MAIN + ROOM
 ENTITIES = {"lock.stardust_gate": "Gate", "light.aurora_ceiling": "Ceiling", "switch.crystal_lamp": "Lamp",
             "climate.hearth_thermostat": "Hearth", "timer.bathroom_fan_30min": "Timer",
-            "automation.gate_alarm": "Alarm"}
+            "automation.gate_alarm": "Alarm", "switch.room_fan": "Fan", "switch.room_pump": "Pump",
+            "switch.room_heater": "Heater"}
 
 
 def intent_kinds():
@@ -55,6 +60,7 @@ def wait(ms):
 INSIDE = wait(120)   # the next press is read about 150 ms after the release
 AFTER = wait(420)    # ... about 450 ms after it: the window's action has run
 SETTLE = wait(900)   # every timer and slide has ended
+OPEN_ROOM = tap("Room") + wait(600)  # the swipe page, slid in
 
 # name, steps, what the UI must have asked for, in order. "open X": the panel of tile X; "page":
 # the page without a panel again (a panel closed, the page changed); "X Kind value": an action
@@ -88,8 +94,12 @@ CASES = [
      tap("Lamp") + INSIDE + tap("Lamp", 400) + SETTLE, ["Lamp Toggle 0"]),
     ("switch: two taps a window apart toggle twice", tap("Lamp") + AFTER + tap("Lamp") + SETTLE,
      ["Lamp Toggle 0", "Lamp Toggle 0"]),
-    ("switch, then climate inside the window: the panel opens and the switch still toggles",
-     tap("Lamp") + wait(60) + tap("Hearth", 30) + SETTLE, ["open Hearth", "Lamp Toggle 0"]),
+    ("switch, then climate inside the window: the switch toggles and the panel opens",
+     tap("Lamp") + wait(60) + tap("Hearth", 30) + SETTLE, ["Lamp Toggle 0", "open Hearth"]),
+    # LVGL reads the pointer every 30 ms: a second press in the last moments of the window is not
+    # read yet when the window ends
+    *[(f"switch: a second press {ms} ms after the tap, held past the window: one toggle",
+       tap("Lamp") + wait(ms) + tap("Lamp", 300) + SETTLE, ["Lamp Toggle 0"]) for ms in (250, 260, 270)],
     # ------------------------------------------------- a dimmer: tap, double tap, drag
     ("dimmer: a tap opens the panel", tap("Ceiling") + SETTLE, ["open Ceiling"]),
     ("dimmer: a double tap toggles, no panel", tap("Ceiling") + wait(60) + tap("Ceiling") + SETTLE,
@@ -100,9 +110,21 @@ CASES = [
     ("dimmer: a tap, then a drag inside the window: the level, no panel",
      tap("Ceiling") + INSIDE + ["down Ceiling", "move Ceiling,0,-60,300", "wait 300", "up"] + SETTLE,
      ["Ceiling SetLevel *"]),
-    ("dimmer: a drag that another tile's panel cuts off sends nothing and shows the light's level again",
+    # ------------------------------------------------- moving on while a tap waits for its window
+    ("lock, then a drag on the dimmer inside the window: the level, no panel",
      tap("Gate") + wait(30) + ["down Ceiling", "move Ceiling,0,-40,150", "wait 300", "move Ceiling,0,-60,90", "up"] +
-     wait(600) + ["back"] + SETTLE + ["see 44 %"], ["open Gate", "page"]),
+     SETTLE, ["Ceiling SetLevel *"]),
+    ("lock, then the area tile inside the window: the page opens, no panel over it",
+     tap("Gate") + wait(60) + tap("Room", 30) + SETTLE, ["page"]),
+    ("lock, then the media tile inside the window: no panel behind the media browser",
+     tap("Gate") + wait(60) + tap("Media", 30) + SETTLE, []),
+    ("switch, then a swipe that starts on it: the toggle, and the page goes back",
+     OPEN_ROOM + tap("Fan") + wait(150) + ["down Fan", "move Fan,70,0,200", "up"] + SETTLE,
+     ["page", "Fan Toggle 0", "page"]),
+    # ------------------------------------------------- a page that slides in takes no taps
+    *[(f"page: a tap {ms} ms after the tap that opens it does nothing",
+       tap("Room") + wait(ms) + tap("Pump") + SETTLE, ["page"]) for ms in (0, 60, 120)],
+    ("page: a tap after the slide acts", OPEN_ROOM + tap("Pump") + SETTLE, ["page", "Pump Toggle 0"]),
     # ------------------------------------------------- a tile whose panel opens at once
     ("climate: a tap opens the panel", tap("Hearth") + SETTLE, ["open Hearth"]),
     ("climate: a quick second tap on the same spot", tap("Hearth") + wait(30) + tap("Hearth") + SETTLE,
@@ -119,7 +141,10 @@ CASES = [
 def positions(exe, size, folder):
     """Where the tiles' names are on this screen: {name: (x, y)}."""
     args = [str(exe), "--size", size, "--dashboard", str(DASHBOARD), "--wait", "30"]
-    for tile in TILES:
+    for tile in MAIN:
+        args += ["--do", f"where {tile}"]
+    args += ["--do", "tap Room", "--do", "wait 600"]
+    for tile in ROOM:
         args += ["--do", f"where {tile}"]
     args += ["--screenshot", str(Path(folder) / "where.png")]
     out = subprocess.run(args, capture_output=True, text=True, cwd=ROOT)

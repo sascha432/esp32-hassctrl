@@ -65,6 +65,9 @@ void name_before(const Frame &frame, const lv_area_t &square);
 // goes first. Called again after the display turned. `appear`: a dialog slides in (opened by a tap).
 void build(lv_obj_t *parent, core::TileIndex tile, bool appear = false);
 
+// What the back tile of the panel does: the weather panel's forecast page goes back to the panel
+// first, else the panel closes (dashboard::close_panel). Nothing without a panel.
+void back();
 // removes the panel: a dialog slides out first, the full screen panel goes at once
 void close();
 // removes the panel at once; nothing happens when none is open

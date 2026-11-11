@@ -272,6 +272,18 @@ lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t &font, uint3
     return obj;
 }
 
+void drop_touch(lv_obj_t *on)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) {
+            continue;
+        }
+        if (on != nullptr ? indev->proc.types.pointer.act_obj == on : indev->proc.state == LV_INDEV_STATE_PRESSED) {
+            lv_indev_wait_release(indev);
+        }
+    }
+}
+
 void draw_text(lv_draw_ctx_t *ctx, const char *text, const lv_font_t &font, uint32_t text_color, int x, int y, int width,
                lv_text_align_t align)
 {

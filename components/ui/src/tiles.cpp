@@ -267,10 +267,7 @@ void on_delete(lv_event_t *event)
     if (view.pixels) {
         lv_img_cache_invalidate_src(&view.image_dsc);
     }
-    if (view.tap_timer != nullptr) {
-        lv_timer_del(view.tap_timer);
-        view.tap_timer = nullptr;
-    }
+    forget(view);
     if (view.send_timer != nullptr) {
         // the steps are not lost when the page changes
         on_step_send(view.send_timer);

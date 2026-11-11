@@ -216,8 +216,9 @@ Steps of `--do`: `page NAME`, `scenario NAME`, `rotate`, `tap TEXT` (a label on 
 options. The simulator checks `host/sim/lv_conf.h` against the firmware's sdkconfig on every run
 and says when a value differs.
 
-The taps on the tiles (single, double, a second tap lifted late, a tap while a panel slides in,
-a dimmer's drag) are a test with exact times, at the sizes of the three boards:
+The taps on the tiles (single, double, a second tap lifted late, a tap on another tile right
+after, a tap while a panel or a page slides in, a dimmer's drag, a swipe) are a test with exact
+times, at the sizes of the three boards:
 
 ```powershell
 python tools/test_gestures.py        # build the simulator and run every case

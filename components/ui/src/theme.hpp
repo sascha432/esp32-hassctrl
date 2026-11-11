@@ -84,6 +84,11 @@ void image_dsc(lv_img_dsc_t &dsc, const void *pixels, uint16_t width, uint16_t h
 
 lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t &font, uint32_t text_color);
 
+// The touch that is down on `on` (every touch that is down, without `on`) counts for nothing more
+// until it lifts: no drag, no click (lv_indev_wait_release; its object gets LV_EVENT_PRESS_LOST
+// when the finger lifts). For what appears or acts under a finger that came down for something else.
+void drop_touch(lv_obj_t *on = nullptr);
+
 // One line of `text` in a draw callback (LV_EVENT_DRAW_MAIN), from x, y in `width`, aligned in it
 // as a label's text: for views of many values drawn by one object instead of a label per value.
 void draw_text(lv_draw_ctx_t *ctx, const char *text, const lv_font_t &font, uint32_t text_color, int x, int y, int width,

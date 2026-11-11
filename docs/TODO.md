@@ -1744,9 +1744,25 @@ setup in [home-assistant/motion-sensor.md](home-assistant/motion-sensor.md). The
       new `bench trace`, taps over `touch down`/`up` with the same times): 13 of 13 cases pass,
       the commit before fails 7 (the lock, timer and dimmer panel built twice, the switch toggled
       twice, the lock panel over the thermostat's).
-- [ ] The same check on a P4: the hallway and the kitchen run this fix since 2026-11-10 (updated
-      over Wi-Fi, both connected again); the lock tile there, the P4's veil fix of 2026-11-06 and
-      the cover over the dialog were tested only in the simulator (`--size p4`).
+- [x] Review of that fix (2026-11-10, your remark: a timer and a time stamp on every tile is
+      overkill): the tap code had four problems left, each reproduced first. A lock tap followed
+      by another tile within 0.3 s opened the lock panel behind the media browser or over the new
+      page; a swipe that started on a switch just tapped was dropped; a tap while a page slid in
+      was lost or hit the tile passing under the finger (the back tile: back); the window's timer
+      ran before LVGL read the pointer (every 30 ms), so a second press in the last moments of
+      the window made a switch toggle twice. Rebuilt smaller: one waiting tile and one timer for
+      the whole dashboard, no time compared (`tiles_gestures.cpp`); the timer reads the pointers
+      first; a tap that waits is over when the finger moves on (a toggle acts, a panel does not
+      open); the page that slides in has the cover the panel has; one `theme::drop_touch` in
+      place of three loops. `tools/test_gestures.py`: 111 of 111 (37 cases at 3 sizes; the commit
+      before: 82). JC3248W535 in benchmark mode: 30 of 30, the commit before 27 (the lock panel
+      over the new page, two taps during the page's slide; the 30 ms case shows only in the
+      simulator). `bench run` after `bench trace` prints nothing during the scenes (34 scenes,
+      checked on the board).
+- [ ] The same check on a P4: the hallway and the kitchen run the rebuilt tap code since
+      2026-11-10 17:45 (updated over Wi-Fi at your request, both connected to Home Assistant
+      again); the lock tile there, the P4's veil fix of 2026-11-06 and the covers over the dialog
+      and the sliding page were tested only in the simulator (`--size p4`).
 - [x] P4: a quick second tap after the one that opened a panel closed it again (your report
       2026-11-06): it landed on the veil while the dialog still slid down. The veil closes only for a
       press that comes after the slide. Reproduced and checked in the simulator (`--size p4`, the

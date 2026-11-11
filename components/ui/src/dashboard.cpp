@@ -50,6 +50,10 @@ struct State {
     // the page that slides out and its views, deleted when the slide is done
     lv_obj_t *leaving = nullptr;
     memory::Vector<tiles::View> leaving_views;
+    // While a page slides in, this clear cover over the whole screen takes every touch: a tap
+    // would land on the leaving page or on the tile that passes under the finger (as the panel's
+    // cover, panel.cpp). Gone at the end of the slide.
+    lv_obj_t *slide_cover = nullptr;
     lv_timer_t *timer = nullptr;
     uint32_t last_layout_check = 0;
 
@@ -89,6 +93,7 @@ void clear_page()
     }
     g.page_obj = nullptr;
     g.leaving = nullptr;
+    g.slide_cover = nullptr;
     g.views.clear();
     g.leaving_views.clear();
 }
@@ -104,6 +109,12 @@ void finish_slide()
     lv_obj_del(g.leaving);
     g.leaving = nullptr;
     g.leaving_views.clear();
+    if (g.slide_cover != nullptr) {
+        // a finger that is still on the cover does nothing on the page until it lifts
+        t::drop_touch(g.slide_cover);
+        lv_obj_del(g.slide_cover);
+        g.slide_cover = nullptr;
+    }
 }
 
 // the new page from `width` (or -width) to 0, the leaving one a screen width beside it
@@ -138,6 +149,8 @@ void update_view(tiles::View &view)
 // until the new one has slid over it.
 void build_page(Slide slide = Slide::None)
 {
+    // the tiles go: a tap that waits for its double tap is over
+    tiles::settle();
     const core::Layout &layout = *g.layout;
     const core::Page &page = layout.pages[g.page];
     const lv_coord_t width = lv_obj_get_width(g.screen);
@@ -148,10 +161,6 @@ void build_page(Slide slide = Slide::None)
         g.leaving = g.page_obj;
         g.leaving_views = std::move(g.views);
         g.views.clear();
-        // a tap on the leaving page goes nowhere
-        lv_obj_t *cover = t::plain(g.leaving);
-        lv_obj_set_size(cover, width, height);
-        lv_obj_add_flag(cover, LV_OBJ_FLAG_CLICKABLE);
     } else {
         slide = Slide::None;
         clear_page();
@@ -231,6 +240,10 @@ void build_page(Slide slide = Slide::None)
         panel::build(g.root, g.panel);
     }
     if (slide != Slide::None) {
+        // over both pages: the last child of the root
+        g.slide_cover = t::plain(g.root);
+        lv_obj_set_size(g.slide_cover, width, height);
+        lv_obj_add_flag(g.slide_cover, LV_OBJ_FLAG_CLICKABLE);
         start_slide(slide, width);
     }
 }
@@ -270,6 +283,8 @@ void show_layout(std::shared_ptr<const core::Layout> layout)
         // the tiles are drawn under the pull-down zone and the alert strip of the top layer
         lv_obj_move_background(g.root);
     }
+    // while the old layout and its tiles are still there
+    tiles::settle();
     clear_page();
     const core::PageIndex page = g.layout ? same_page(*g.layout, g.page, *layout) : 0;
     g.layout = std::move(layout);
@@ -483,14 +498,10 @@ void open_panel(core::TileIndex tile)
     if (g.panel != core::kNone) {
         return;
     }
-    // A touch that is down now began before the panel (a tile's timer opens it at the end of the
-    // double tap's window, wherever the finger is by then): it is dead until it lifts, so its
-    // release taps neither the tile again nor what the panel puts under the finger.
-    for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {
-        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && indev->proc.state == LV_INDEV_STATE_PRESSED) {
-            lv_indev_wait_release(indev);
-        }
-    }
+    // A touch that is down now began before the panel (the tap that waited for its double tap
+    // opens it when that time has passed, wherever the finger is by then): it does nothing more
+    // until it lifts, so its release taps neither the tile again nor what the panel puts under it.
+    t::drop_touch();
     g.panel = tile;
     panel::build(g.root, tile, true);
     // the same page with the panel's fields

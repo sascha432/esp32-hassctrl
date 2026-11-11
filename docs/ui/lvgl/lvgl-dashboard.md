@@ -130,8 +130,8 @@ area with `swipe` has none: a swipe to the right goes back (section 9).
 
 An area page slides in from the right over 250 ms (ease out) and pushes the page that was shown
 out to the left; the back tile and the swipe to the right slide the parent in from the left
-(section 9). The leaving page
-takes no taps while it moves. Every board slides (the swipe fires the slide;
+(section 9). Neither page takes taps while they move: a clear cover lies over the screen until
+the slide ends ([lvgl-touch.md](lvgl-touch.md) section 2). Every board slides (the swipe fires the slide;
 `Info::ui_slide_pages = false` switches without the animation). Any other page change (a new layout, turning the display) has no slide.
 
 ## 3. Tiles

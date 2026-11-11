@@ -8,17 +8,19 @@
 
 #include "dashboard.hpp"
 #include "swipe.hpp"
+#include "theme.hpp"
 #include "tiles_parts.hpp"
 
 namespace hc::ui::tiles::detail {
 
 namespace {
 
+namespace t = theme;
 using core::TileKind;
 
 // a finger has to move this far before a dimmer drag starts; less is a tap
 constexpr lv_coord_t kDragStart = 10;
-// a second tap within this time is a double tap (dimmer: on/off)
+// the time a second tap has to make a double tap of the first
 constexpr uint32_t kDoubleTapMs = 300;
 // the steps of a climate tile are sent once the taps pause this long
 constexpr uint32_t kStepSendMs = 700;
@@ -26,27 +28,6 @@ constexpr uint32_t kStepSendMs = 700;
 core::EntityIndex entity_of(const View &view)
 {
     return view.entity;
-}
-
-// A double tap is two taps of which the second one ends within the window. Lifted later it is no
-// double tap: a slow or impatient second tap never locks, unlocks or runs anything. The window's
-// action then runs at the window's end with the finger still down, and what that finger does
-// afterwards counts for nothing (dashboard::open_panel).
-bool second_tap(const View &view)
-{
-    return view.tap_timer != nullptr && lv_tick_get() - view.last_tap <= kDoubleTapMs;
-}
-
-// The finger of a second tap that is still down on the tile when the window ends: too late for a
-// double tap and no new tap either. It is dead until it lifts (no second toggle from its release).
-void drop_touch(const View &view)
-{
-    for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {
-        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && view.card != nullptr &&
-            indev->proc.types.pointer.act_obj == view.card) {
-            lv_indev_wait_release(indev);
-        }
-    }
 }
 
 void send(const View &view, core::IntentKind kind, float value, core::Expectation expected)
@@ -74,21 +55,6 @@ void toggle(const View &view)
     expected.state = shown_on(view) ? "off" : "on";
     send(view, core::IntentKind::Toggle, 0, std::move(expected));
 }
-
-// the single tap of a switch, once no second one came: the toggle
-void on_single_tap_toggle(lv_timer_t *timer)
-{
-    auto &view = *static_cast<View *>(timer->user_data);
-    view.tap_timer = nullptr;
-    lv_timer_del(timer);
-    drop_touch(view);
-    if (dashboard::state(view.entity).unavailable() && dashboard::pending(view.entity) == nullptr) {
-        return;
-    }
-    toggle(view);
-}
-
-void on_single_tap(lv_timer_t *timer);
 
 // A double tap on a lock tile: lock when it is unlocked or open, unlock when it is locked, from the
 // state it shows (the pending action's, else the entity's). Jammed, unavailable or unknown: the
@@ -152,12 +118,122 @@ void run(const View &view)
     dashboard::act(intent, std::move(expected));
 }
 
+// ------------------------------------------------------------------------- tap and double tap
+//
+// A tile with a double tap (docs/ui/lvgl/lvgl-dashboard.md section 3) holds its tap back for the
+// double tap's time. One finger, so one tap waits at a time: its tile and one timer. The timer is
+// the whole rule: a second tap on the tile before it runs is the double tap, else it runs the tap.
+
+View *g_waiting = nullptr;
+lv_timer_t *g_wait_timer = nullptr;
+
+bool is_dimmer(const View &view)
+{
+    return view.kind == TileKind::Light && dashboard::layout().tiles[view.tile].dimmer;
+}
+
+// a tap toggles the tile (a switch, a light without `dimmer`); on the others it opens the panel
+bool tap_toggles(const View &view)
+{
+    return view.kind == TileKind::Switch || (view.kind == TileKind::Light && !is_dimmer(view));
+}
+
+void double_tap(const View &view)
+{
+    switch (view.kind) {
+    case TileKind::Lock:
+        toggle_lock(view);
+        break;
+    case TileKind::Timer:
+        toggle_timer(view);
+        break;
+    case TileKind::Automation:
+        run(view);
+        break;
+    default:
+        // a dimmer switches; a switch and a light without `dimmer` open their panel
+        if (is_dimmer(view)) {
+            toggle(view);
+        } else {
+            dashboard::open_panel(view.tile);
+        }
+        break;
+    }
+}
+
+void stop_waiting()
+{
+    g_waiting = nullptr;
+    if (g_wait_timer != nullptr) {
+        lv_timer_del(g_wait_timer);
+        g_wait_timer = nullptr;
+    }
+}
+
+// The tap that waits acts. Without `panel` the finger has moved on (a tap on another tile, a
+// drag, the page changes): a toggle still counts, a panel would open over what came after it.
+void end_wait(bool panel)
+{
+    const View &view = *g_waiting;
+    stop_waiting();
+    if (!tap_toggles(view)) {
+        if (panel) {
+            dashboard::open_panel(view.tile);
+        }
+        return;
+    }
+    // a finger that came down on the tile again and is still there makes no second tap when it
+    // lifts; one that swipes goes on with its swipe
+    if (!swipe::active()) {
+        t::drop_touch(view.card);
+    }
+    if (dashboard::state(view.entity).unavailable() && dashboard::pending(view.entity) == nullptr) {
+        return;
+    }
+    toggle(view);
+}
+
+void on_wait_timer(lv_timer_t *timer)
+{
+    lv_timer_del(timer);
+    g_wait_timer = nullptr;
+    // What the finger did until now is read first: LVGL reads a pointer every 30 ms, and this
+    // timer runs before that. Read late, a second press in the last moments of the wait was a new
+    // tap when it lifted (a switch toggled twice).
+    for (lv_indev_t *indev = lv_indev_get_next(nullptr); indev != nullptr; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER && indev->driver->read_timer != nullptr) {
+            lv_indev_read_timer_cb(indev->driver->read_timer);
+        }
+    }
+    // still the wait of this timer: a tap read just now on another tile has started its own
+    if (g_waiting != nullptr && g_wait_timer == nullptr) {
+        end_wait(true);
+    }
+}
+
+// a tap on a tile that has a double tap
+void tapped(View &view)
+{
+    if (g_waiting == &view) {
+        stop_waiting();
+        double_tap(view);
+        return;
+    }
+    settle();
+    g_waiting = &view;
+    g_wait_timer = lv_timer_create(on_wait_timer, kDoubleTapMs, nullptr);
+}
+
 } // namespace
 
 void on_click(lv_event_t *event)
 {
     auto &view = *static_cast<View *>(lv_event_get_user_data(event));
     const core::Layout &layout = dashboard::layout();
+    // a tap on another tile: the one that waits is over
+    if (g_waiting != &view) {
+        settle();
+    }
     if (view.tile == core::kNone) {
         dashboard::back();
         return;
@@ -174,52 +250,20 @@ void on_click(lv_event_t *event)
         dashboard::open_alarm();
         break;
     case TileKind::Switch:
-    case TileKind::Light: {
-        // a second tap within the window opens the panel with the timeline, a single one toggles
-        // once the window has passed (docs/ui/lvgl/lvgl-dashboard.md section 3)
-        const uint32_t now = lv_tick_get();
-        if (second_tap(view)) {
-            lv_timer_del(view.tap_timer);
-            view.tap_timer = nullptr;
-            dashboard::open_panel(view.tile);
-        } else {
-            view.last_tap = now;
-            if (view.tap_timer == nullptr) {
-                view.tap_timer = lv_timer_create(on_single_tap_toggle, kDoubleTapMs, &view);
-            }
-        }
+    case TileKind::Light:
+    case TileKind::Lock:
+    case TileKind::Timer:
+    case TileKind::Automation:
+        // tiles with a double tap (docs/ui/lvgl/lvgl-dashboard.md section 3): a switch or a light
+        // toggles on a tap and opens its panel on a double tap; a lock, a timer and an automation
+        // open their panel on a tap and act on a double tap
+        tapped(view);
         break;
-    }
     case TileKind::Button: {
         core::Intent intent;
         intent.kind = core::IntentKind::Press;
         intent.entity = view.entity;
         dashboard::act(intent, {});
-        break;
-    }
-    case TileKind::Lock:
-    case TileKind::Timer:
-    case TileKind::Automation: {
-        // a double tap locks or unlocks (starts or cancels a timer, runs an automation or a
-        // script), a single one opens the panel once the window has passed (as a dimmer;
-        // docs/ui/lvgl/lvgl-dashboard.md section 3)
-        const uint32_t now = lv_tick_get();
-        if (second_tap(view)) {
-            lv_timer_del(view.tap_timer);
-            view.tap_timer = nullptr;
-            if (view.kind == TileKind::Timer) {
-                toggle_timer(view);
-            } else if (view.kind == TileKind::Automation) {
-                run(view);
-            } else {
-                toggle_lock(view);
-            }
-        } else {
-            view.last_tap = now;
-            if (view.tap_timer == nullptr) {
-                view.tap_timer = lv_timer_create(on_single_tap, kDoubleTapMs, &view);
-            }
-        }
         break;
     }
     case TileKind::Climate:
@@ -241,15 +285,6 @@ int level_of(const View &view, lv_coord_t y)
     lv_obj_get_coords(view.card, &area);
     const int height = std::max(1, static_cast<int>(lv_area_get_height(&area)));
     return std::clamp((area.y2 - y) * 100 / height, 0, 100);
-}
-
-void on_single_tap(lv_timer_t *timer)
-{
-    auto &view = *static_cast<View *>(timer->user_data);
-    view.tap_timer = nullptr;
-    lv_timer_del(timer);
-    drop_touch(view);
-    dashboard::open_panel(view.tile);
 }
 
 } // namespace
@@ -274,10 +309,7 @@ void on_dimmer(lv_event_t *event)
             std::abs(point.y - view.press_y) > std::abs(point.x - view.press_x)) {
             view.dragging = true;
             // a tap just before the drag opens no panel: the drag is what the finger does now
-            if (view.tap_timer != nullptr) {
-                lv_timer_del(view.tap_timer);
-                view.tap_timer = nullptr;
-            }
+            settle();
         }
         if (view.dragging) {
             view.drag_level = level_of(view, point.y);
@@ -295,18 +327,8 @@ void on_dimmer(lv_event_t *event)
             send(view, core::IntentKind::SetLevel, static_cast<float>(view.drag_level), std::move(expected));
             break;
         }
-        // a tap: a second one within the window switches the light, a single one opens the panel
-        const uint32_t now = lv_tick_get();
-        if (second_tap(view)) {
-            lv_timer_del(view.tap_timer);
-            view.tap_timer = nullptr;
-            toggle(view);
-        } else {
-            view.last_tap = now;
-            if (view.tap_timer == nullptr) {
-                view.tap_timer = lv_timer_create(on_single_tap, kDoubleTapMs, &view);
-            }
-        }
+        // a tap opens the light panel, a double tap switches the light
+        tapped(view);
         break;
     }
     case LV_EVENT_PRESS_LOST:
@@ -366,3 +388,21 @@ void on_step(lv_event_t *event)
 }
 
 } // namespace hc::ui::tiles::detail
+
+namespace hc::ui::tiles {
+
+void settle()
+{
+    if (detail::g_waiting != nullptr) {
+        detail::end_wait(false);
+    }
+}
+
+void forget(const View &view)
+{
+    if (detail::g_waiting == &view) {
+        detail::stop_waiting();
+    }
+}
+
+} // namespace hc::ui::tiles

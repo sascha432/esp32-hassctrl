@@ -1,5 +1,9 @@
-# The dashboard of tools/test_gestures.py: one page with a tile of every kind of tap. The test
-# finds the tiles by these names, the entities are those of the sample data.
+# The dashboard of tools/test_gestures.py: one page with a tile of every kind of tap, the media
+# browser (its tap opens another screen) and a swipe page of switches (a page that slides in, a
+# swipe back). The test finds the tiles by these names, the entities are those of the sample data.
+defaults:
+  grid: 4x3
+
 tiles:
   - entity: lock.stardust_gate
     name: Gate
@@ -17,4 +21,19 @@ tiles:
   - entity: weather.openweathermap
     name: Weather
   - entity: sensor.moonbase_temperature
-    name: Moonbase
+    name: Moon
+  - type: media
+    name: Media
+  - type: area
+    name: Room
+    swipe: true
+    tiles:
+      - entity: switch.room_fan
+        name: Fan
+      # the sample data makes every tenth entity unavailable: this one, not a switch of the test
+      - entity: sensor.room_humidity
+        name: Spare
+      - entity: switch.room_pump
+        name: Pump
+      - entity: switch.room_heater
+        name: Heater

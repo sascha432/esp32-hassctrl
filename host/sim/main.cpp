@@ -24,6 +24,7 @@
 #include "hc/ui/ui.hpp"
 #include "lvgl.h"
 #include "overlay.hpp"
+#include "panel.hpp"
 #include "png.hpp"
 #include "rotation.hpp"
 #include "settings.hpp"
@@ -627,7 +628,7 @@ bool run_step(const std::string &step)
         finger_up();
     } else if (verb == "back") {
         // what the back button of a panel does
-        ui::dashboard::close_panel();
+        ui::panel::back();
         pump(2 * LV_INDEV_DEF_READ_PERIOD);
     } else if (verb == "see" || verb == "where") {
         // what a test checks or asks: a label with this text is on the screen; where its center is
@@ -678,7 +679,7 @@ void usage()
         "                         doubletap X,Y | swipe X1,Y1,X2,Y2[,MS]\n"
         "                         down TEXT | down X,Y | move TEXT | move X,Y[,MS] | up (a finger that stays\n"
         "                         down between the steps; each lasts one read of the pointer, 30 ms)\n"
-        "                         back (closes the panel) | see TEXT (fails without a label with this text)\n"
+        "                         back (the panel's back button) | see TEXT (fails without a label with this text)\n"
         "                         where TEXT (prints the center of the label)\n"
         "  --screenshot FILE    run the steps, wait, write the frame as a PNG and exit, without a window\n"
         "  --wait MS            settle time before a screenshot (default 1200)\n"

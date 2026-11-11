@@ -21,7 +21,6 @@
 #include "hc/platform/restart.hpp"
 #include "hc/sample/sample_hass.hpp"
 #include "hc/sample/stub_backend.hpp"
-#include "hc/sample/stub_backend.hpp"
 #include "hc/ui/bench.hpp"
 #include "hc/uidebug/uidebug.hpp"
 #include "sdkconfig.h"
@@ -143,8 +142,10 @@ int cmd_bench(int argc, char **argv)
                   CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ, static_cast<int>(data_version().size()), data_version().data());
     g.result.clear();
     g.done = false;
-    // nothing else on the serial port while the scenes run: the restart after the benchmark brings
-    // back the log level of the console's `log` command
+    // nothing else on the serial port while the scenes run (a `bench trace` would print from the
+    // LVGL task): the restart after the benchmark brings back the log level of the console's `log`
+    // command
+    hc::sample::set_verbose(false);
     esp_log_level_set("*", ESP_LOG_ERROR);
     bool started = false;
     if (lvgl_port_lock(0)) {
