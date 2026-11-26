@@ -346,8 +346,8 @@ removes the login and the stream goes off.
 a firmware without `CONFIG_HC_UI_PLAYER`, `tools/build_web.py`): the device's media player as its
 Player page on the screen shows it (docs/ui/lvgl/lvgl-settings.md section 3, docs/architecture.md
 section 9.6), both act on the same queue. The music starts on the device (a media tile, the SD
-card's file manager); the page has no browser of its own. It follows the state on the live socket
-(section 4.3, checked every second).
+card's file manager) or comes from Music Assistant (Sendspin); the page has no browser of its own.
+It follows the state on the live socket (section 4.3, checked every second).
 
 ```
 +--------------------------------------------+
@@ -387,12 +387,26 @@ card's file manager); the page has no browser of its own. It follows the state o
   when nothing comes. Before a song's tags are read its title is the list's (the file name, a
   playlist's `#EXTINF`).
 * A song that is skipped (it cannot be played) shows its message as a toast.
+* Music Assistant (Sendspin, only where `/api/sendspin` answers): while its music is what the
+  device's Player page shows, a line "Music Assistant · <group>" under the tags, the buttons
+  control Music Assistant, a live stream greys the position out, "Volume 8, muted by Music
+  Assistant" while it muted the device, no "Up next". "Switch group" next to Repeat while Music
+  Assistant takes it (the device joins the next group that plays). A card "Music Assistant" under
+  the page: switches "Sendspin: play from Music Assistant" and "Allow unpaired", the state
+  (waiting, pairing, connected, not paired in red), server (", paired"), group, stream ("FLAC,
+  48 kHz, mono") and delay (set in Music Assistant), "Forget pairings" (after a question). The
+  pairing code is never on the web: it shows on the device's screen.
 
 * `GET /api/player` (web UI login): `{"state": "idle"|"playing"|"paused"|"failed"|"buffering"|"interrupted",
   "position_ms", "duration_ms", "index", "count", "shuffle", "repeat": "off"|"all"|"one", "volume",
-  "title", "artist", "album", "error", "error_serial", "cover_serial", "next": [title, ...]}`.
-* `POST /api/player` with any of `action=toggle|next|previous|stop`, `seek=<ms>`, `shuffle=1|0`,
+  "title", "artist", "album", "error", "error_serial", "cover_serial", "source": "device"|"music_assistant",
+  "group", "can_seek", "can_switch", "muted", "next": [title, ...]}`.
+* `POST /api/player` with any of `action=toggle|next|previous|stop|switch`, `seek=<ms>`, `shuffle=1|0`,
   `repeat=off|all|one`, `volume=0..100`; answers like GET, 400 with `error` for a wrong value.
+* `GET /api/sendspin` (web UI login, only with `CONFIG_HC_SENDSPIN`): `{"state": "off"|"waiting"|"pairing"|
+  "not_paired"|"connected", "enabled", "unpaired", "paired", "server", "group", "codec", "rate",
+  "channels", "delay_ms"}`; `POST /api/sendspin` with any of `enabled=1|0`, `unpaired=1|0`,
+  `action=forget`; answers like GET. Pushed on the live socket like `/api/player`.
 * `GET /api/player/cover`: the cover as it is in the file (JPEG or PNG), 404 without one; the
   page asks again when `cover_serial` changes.
 * All 404 without the player (the recovery app).

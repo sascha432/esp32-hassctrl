@@ -54,7 +54,8 @@ void *as_data(int value);
 int from_data(lv_event_t *event);
 
 // the volume slider of Settings, Sound, also on quick settings
-void volume_card(lv_obj_t *parent);
+// the volume's slider card; its slider (the Player page shows Music Assistant's mute on it)
+lv_obj_t *volume_card(lv_obj_t *parent);
 
 // the brightness slider of Settings, Display, also on quick settings (settings_display.cpp)
 void brightness_card(lv_obj_t *parent);

@@ -154,6 +154,32 @@ MediaDebug media_debug();
 bool media_spectrum(float *bands, size_t count);
 #endif
 
+#if CONFIG_HC_AUDIO_SYNC
+// A stream kept in step with a clock by another component (Sendspin, components/sendspin): 16 bit
+// mono PCM that component writes, played as the music. It replaces the player's file and the
+// player's next file replaces it; volume, spectrum and the Wi-Fi hold work as for a file; pause,
+// seek and stop of the player do nothing to it (its server controls it). An alarm or an
+// announcement plays over it while its audio of that time is dropped, so it stays in step.
+//
+// SyncPlayed: called on the audio task for every chunk handed to the DMA with the stream's frames
+// in it and the time (esp_timer_get_time()) the last of them will have left the DMA; the frames
+// dropped under a sound are reported the same way. Quick, any lock it takes short.
+// SyncReplaced: called on the audio task when the player's music took the stream's place.
+using SyncPlayed = void (*)(uint32_t frames, int64_t finish_us);
+using SyncReplaced = void (*)();
+// The stream plays from now on: what sync_write() queued and queues. false without audio.
+bool sync_start(SyncPlayed played, SyncReplaced replaced);
+// Queues up to `count` frames at `rate`, waiting up to `timeout_ms` for room: the frames taken. A
+// new rate waits until the frames at the old one have gone to the DMA. One writing task.
+size_t sync_write(const int16_t *samples, size_t count, uint32_t rate, uint32_t timeout_ms);
+// The stream ends; what is still queued is dropped.
+void sync_stop();
+// the stream silent without ending it (its server's mute)
+void sync_set_muted(bool muted);
+// the frames queued and not yet handed to the DMA, and the rate they are at (console)
+size_t sync_queued(uint32_t &rate);
+#endif
+
 // the stack of the audio task that was never used, bytes (console `sound`)
 size_t stack_unused();
 

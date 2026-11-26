@@ -1,0 +1,17 @@
+## The Sendspin client of Music Assistant (docs/architecture.md section 9.6, Sendspin): the
+## Open Home Foundation's library (Apache-2.0). It speaks the protocol (Noise encryption, pairing,
+## clock sync), decodes FLAC and PCM and keeps the audio in step; this component plays what it
+## decodes through components/audio. Fetched for the targets of the boards with audio, used only
+## with CONFIG_HC_SENDSPIN; without it nothing of it is linked. The roles it builds are chosen in
+## sdkconfig.main.esp32s3 / .esp32p4 (no Opus, color, visualizer, source).
+dependencies:
+  # the _sendspin._tcp service Music Assistant finds the panel by (the responder runs in network)
+  espressif/mdns: "^1.14.0"
+  # Not for the recovery app (HC_WEB_FIRMWARE_ROUTES is off only there): the component manager lists
+  # every managed component in its build, and the library's Kconfig selects HTTPD_WS_SUPPORT, which
+  # the recovery app keeps off for its size (sdkconfig.recovery).
+  sendspin/sendspin-cpp:
+    version: "^0.10.0"
+    rules:
+      - if: "target in [esp32s3, esp32p4]"
+      - if: "$CONFIG{HC_WEB_FIRMWARE_ROUTES} == True"

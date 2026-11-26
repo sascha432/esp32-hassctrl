@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "dashboard.hpp"
+#include "power.hpp"
 #include "settings.hpp"
 #include "setup.hpp"
 #include "theme.hpp"
@@ -35,6 +36,10 @@ struct State {
     lv_obj_t *zone = nullptr;
     lv_obj_t *strip = nullptr;
     lv_obj_t *strip_label = nullptr;
+    // Music Assistant's pairing code below the message, large, and what to do with it
+    lv_obj_t *strip_code = nullptr;
+    lv_obj_t *strip_code_hint = nullptr;
+    char strip_code_text[8] = {};
     // the page a tap on the strip opens
     settings::Page strip_page = settings::Page::Quick;
     char strip_text[kTextSize] = {};
@@ -169,13 +174,28 @@ bool hint_done(const WifiInfo &w)
     return true;
 }
 
-// Picks the message of the strip: a Wi-Fi problem, then connecting, then a Home Assistant
-// problem (it cannot connect without Wi-Fi anyway), then the hint. Empty hides it.
-void strip_message(char *out, size_t size, uint32_t &color, settings::Page &page)
+// Picks the message of the strip: Music Assistant's pairing code (CONFIG_HC_SENDSPIN; `code`,
+// the user types it in Music Assistant right now), a Wi-Fi problem, then connecting, then a Home
+// Assistant problem (it cannot connect without Wi-Fi anyway), then the hint. Empty hides it.
+void strip_message(char *out, size_t size, char (&code)[8], uint32_t &color, settings::Page &page)
 {
+    out[0] = 0;
+    code[0] = 0;
+#if CONFIG_HC_SENDSPIN
+    if (g.backend->sendspin_info != nullptr) {
+        SendspinInfo s{};
+        g.backend->sendspin_info(s);
+        if (s.pairing_code[0] != 0) {
+            std::snprintf(out, size, LV_SYMBOL_AUDIO "  Pair with %s", s.server[0] != 0 ? s.server : "Music Assistant");
+            std::snprintf(code, sizeof(code), "%s", s.pairing_code);
+            color = t::kTextValue;
+            page = settings::Page::Sound;
+            return;
+        }
+    }
+#endif
     WifiInfo w{};
     g.backend->wifi_info(w);
-    out[0] = 0;
     page = settings::Page::Wifi;
     if (!w.ready) {
         // the network component has not reported yet (the P4 waits for its coprocessor): no
@@ -258,12 +278,27 @@ void remove_strip()
 void update_strip(bool events_only)
 {
     char text[sizeof(g.strip_text)];
+    char code[sizeof(g.strip_code_text)] = {};
     uint32_t color = t::kText;
     g.showing_event = event_message(text, sizeof(text), color);
     if (!g.showing_event) {
         text[0] = 0;
         if (!events_only) {
-            strip_message(text, sizeof(text), color, g.strip_page);
+            strip_message(text, sizeof(text), code, color, g.strip_page);
+        }
+    }
+    // a new pairing code: the screen wakes, the user stands at Music Assistant and reads it here
+    if (code[0] != 0 && std::strcmp(code, g.strip_code_text) != 0) {
+        power::wake();
+    }
+    if (std::strcmp(code, g.strip_code_text) != 0) {
+        std::snprintf(g.strip_code_text, sizeof(g.strip_code_text), "%s", code);
+        lv_label_set_text(g.strip_code, code);
+        set_hidden(g.strip_code, code[0] == 0);
+        set_hidden(g.strip_code_hint, code[0] == 0);
+        if (g.strip_in) {
+            lv_obj_update_layout(g.strip);
+            place(g.shown);
         }
     }
     if (text[0] == 0) {
@@ -423,9 +458,18 @@ void init(const Backend &backend)
     add_drag(g.strip);
     lv_obj_add_event_cb(g.strip, on_strip_click, LV_EVENT_CLICKED, nullptr);
 
+    // the message, and with Music Assistant's pairing code that code, large, and a hint below it
+    lv_obj_set_flex_flow(g.strip, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(g.strip, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(g.strip, 2, 0);
     g.strip_label = t::label(g.strip, "", t::font_normal(), t::kText);
     lv_label_set_long_mode(g.strip_label, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(g.strip_label, LV_TEXT_ALIGN_CENTER, 0);
+    g.strip_code = t::label(g.strip, "", t::font_huge(), t::kText);
+    lv_obj_set_style_text_letter_space(g.strip_code, 3, 0);
+    g.strip_code_hint = t::label(g.strip, "Type this code in Music Assistant", t::font_small(), t::kTextLabel);
+    set_hidden(g.strip_code, true);
+    set_hidden(g.strip_code_hint, true);
     set_hidden(g.strip, true);
 
     lv_timer_create(on_update, kUpdateMs, nullptr);

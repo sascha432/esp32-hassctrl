@@ -169,6 +169,9 @@ enum class AwakeHold : uint8_t {
     Screen = 1, // the screen is on
     Sound = 2,  // a sound or music plays
     Web = 4,    // a browser tab shows a page of the web UI
+    // Sendspin measures the clock's offset to its server (a burst of round trips every few
+    // seconds): its end is no activity, the modem sleeps again right after it
+    Stream = 8,
 };
 esp_err_t hold_awake(AwakeHold hold, bool on);
 // From any task, cheap (a web request's every receive): restarts the delay, and wakes the modem

@@ -17,6 +17,11 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "source.hpp"
+#if CONFIG_HC_AUDIO_SYNC
+#include "dma_timing.hpp"
+#include "esp_timer.h"
+#include "sync_source.hpp"
+#endif
 #if CONFIG_HC_AUDIO_MP3
 #include "mp3_source.hpp"
 #endif
@@ -86,12 +91,17 @@ enum class Kind : uint8_t {
     MediaPause,
     MediaSeek,
     MediaStop,
+    // the synced stream (sync_start, sync_stop)
+    Sync,
+    SyncStop,
 };
 
-// a request that changes what plays, not a sound: it is not dropped at volume 0
+// A request that changes what plays, not a sound: it is not dropped at volume 0. Nor is the synced
+// stream: its server keeps it running at any volume, the device's own included.
 bool is_control(Kind kind)
 {
-    return kind == Kind::StopAlarm || kind == Kind::MediaPause || kind == Kind::MediaSeek || kind == Kind::MediaStop;
+    return kind == Kind::StopAlarm || kind == Kind::MediaPause || kind == Kind::MediaSeek || kind == Kind::MediaStop ||
+           kind == Kind::Sync || kind == Kind::SyncStop;
 }
 
 struct Request {
@@ -160,6 +170,20 @@ bool IRAM_ATTR on_send_overflow(i2s_chan_handle_t, i2s_event_data_t *, void *)
 }
 #endif
 
+#if CONFIG_HC_AUDIO_SYNC
+SyncPlayed g_sync_played = nullptr;
+SyncReplaced g_sync_replaced = nullptr;
+std::atomic<bool> g_sync_muted{false};
+// when the DMA sent its last buffer: the low 32 bits of esp_timer_get_time() (dma_timing.hpp)
+std::atomic<uint32_t> g_sent_us{0};
+
+bool IRAM_ATTR on_sent(i2s_chan_handle_t, i2s_event_data_t *, void *)
+{
+    g_sent_us.store(static_cast<uint32_t>(esp_timer_get_time()), std::memory_order_relaxed);
+    return false;
+}
+#endif
+
 #if CONFIG_HC_MIC
 // The test recording (mic_record_start), PSRAM, kept once allocated: it plays from there. Posted:
 // on its way to the task; plays: the task plays it now.
@@ -204,13 +228,14 @@ public:
             }
             return;
 #if CONFIG_HC_UI_PLAYER
+        // the synced stream is its server's: the player's controls leave it alone
         case Kind::MediaStop:
-            if (media_ != nullptr) {
+            if (media_ != nullptr && !synced()) {
                 end_media(false, false);
             }
             return;
         case Kind::MediaPause:
-            if (media_ != nullptr && paused_ != request.pause) {
+            if (media_ != nullptr && !synced() && paused_ != request.pause) {
                 paused_ = request.pause;
                 // the DMA sent zeros meanwhile: going on needs a lead-in (see lead_in())
                 idle_ = true;
@@ -218,7 +243,7 @@ public:
             }
             return;
         case Kind::MediaSeek:
-            if (media_ != nullptr && media_->seek(request.ms)) {
+            if (media_ != nullptr && !synced() && media_->seek(request.ms)) {
                 media_start_ms_ = request.ms;
                 media_samples_ = 0;
                 g_media_position_ms.store(request.ms);
@@ -227,6 +252,16 @@ public:
         case Kind::Media:
         case Kind::Stream:
             start_media(request);
+            return;
+#endif
+#if CONFIG_HC_AUDIO_SYNC
+        case Kind::Sync:
+            start_media(request);
+            return;
+        case Kind::SyncStop:
+            if (synced()) {
+                end_media(false, false);
+            }
             return;
 #endif
         default:
@@ -278,7 +313,14 @@ public:
     void step(int16_t *buffer)
     {
         if (sound_ != nullptr) {
-            step_sound(buffer);
+            const size_t count = step_sound(buffer);
+#if CONFIG_HC_AUDIO_SYNC
+            if (synced() && !paused_ && count > 0) {
+                drop_synced(count);
+            }
+#else
+            (void)count;
+#endif
         }
 #if CONFIG_HC_UI_PLAYER
         else if (media_ != nullptr && !paused_) {
@@ -325,8 +367,19 @@ private:
 #endif
     }
 
-    // the next samples of the sound to the channel; at its end it loops or stops
-    void step_sound(int16_t *buffer)
+    // the music is the synced stream (sync_start)
+    bool synced() const
+    {
+#if CONFIG_HC_AUDIO_SYNC
+        return media_ == &sync_;
+#else
+        return false;
+#endif
+    }
+
+    // the next samples of the sound to the channel; at its end it loops or stops. The samples
+    // written, 0 when none were.
+    size_t step_sound(int16_t *buffer)
     {
         size_t count = sound_->read(buffer, kChunk);
         if (count == 0 && loop_ && sound_->restart()) {
@@ -334,12 +387,12 @@ private:
         }
         if (count == 0) {
             end_sound();
-            return;
+            return 0;
         }
         if (!prepare(sound_->sample_rate())) {
             finish_sound();
             update_media_state();
-            return;
+            return 0;
         }
         if (idle_) {
             lead_in();
@@ -348,6 +401,7 @@ private:
         const int32_t gain = alarm_ ? 32768 : g_gain.load(std::memory_order_relaxed);
         apply_gain(buffer, count, gain);
         write(buffer, count);
+        return count;
     }
 
     static void apply_gain(int16_t *buffer, size_t count, int32_t gain)
@@ -425,9 +479,15 @@ private:
     }
 
 #if CONFIG_HC_UI_PLAYER
-    // a WAV file by its name, else an MP3; or a download (an MP3)
+    // a WAV file by its name, else an MP3; or a download (an MP3); or the synced stream
     Source *open_media(const Request &request)
     {
+#if CONFIG_HC_AUDIO_SYNC
+        if (request.kind == Kind::Sync) {
+            sync_rest_ = 0;
+            return &sync_;
+        }
+#endif
         if (request.kind == Kind::Stream) {
             std::shared_ptr<core::ByteRing> ring = std::move(*request.ring);
             delete request.ring;
@@ -453,8 +513,17 @@ private:
     // a newer file replaces the one there is
     void start_media(const Request &request)
     {
+#if CONFIG_HC_AUDIO_SYNC
+        const bool was_synced = synced();
+#endif
         finish_media();
         media_ = open_media(request);
+#if CONFIG_HC_AUDIO_SYNC
+        // the player's music took the synced stream's place: its server is told (it leaves the group)
+        if (was_synced && !synced() && g_sync_replaced != nullptr) {
+            g_sync_replaced();
+        }
+#endif
         if (media_ == nullptr) {
             g_media_state.store(MediaState::Failed);
             if (g_media_ended != nullptr) {
@@ -501,6 +570,12 @@ private:
             idle_ = false;
         }
         detail::spectrum_feed(buffer, count, rate);
+#if CONFIG_HC_AUDIO_SYNC
+        if (synced()) {
+            step_synced(buffer, count, rate);
+            return;
+        }
+#endif
         media_samples_ += count;
         g_media_position_ms.store(media_start_ms_ + static_cast<uint32_t>(media_samples_ * 1000 / rate));
         // an MP3 knows it after its first frame, or better after its Xing header, a download once
@@ -530,8 +605,41 @@ private:
         }
     }
 
+#if CONFIG_HC_AUDIO_SYNC
+    // The synced stream's samples to the channel (read() gave a whole chunk, silence where its
+    // writer had none) and its server told when its frames will have left the DMA: the first
+    // `frames` of the chunk, the rest of it was silence.
+    void step_synced(int16_t *buffer, size_t count, uint32_t rate)
+    {
+        apply_gain(buffer, count, g_sync_muted.load(std::memory_order_relaxed) ? 0 : g_gain.load(std::memory_order_relaxed));
+        const int64_t finish = write(buffer, count);
+        const size_t frames = sync_.last_frames();
+        if (frames > 0 && g_sync_played != nullptr) {
+            g_sync_played(static_cast<uint32_t>(frames),
+                          finish - static_cast<int64_t>(count - frames) * 1000000 / static_cast<int64_t>(rate));
+        }
+    }
+
+    // A sound played `count` samples over the synced stream: the stream's frames of that time are
+    // dropped and reported as played when the sound's samples leave the DMA, so the stream's
+    // timeline goes on under the sound and it comes back in step.
+    void drop_synced(size_t count)
+    {
+        const uint32_t frames = detail::frames_during(static_cast<uint32_t>(count), rate_, sync_.sample_rate(), sync_rest_);
+        const size_t dropped = sync_.skip(frames);
+        if (dropped > 0 && g_sync_played != nullptr) {
+            g_sync_played(static_cast<uint32_t>(dropped), finish_us_);
+        }
+    }
+#endif
+
     void finish_media()
     {
+#if CONFIG_HC_AUDIO_SYNC
+        if (media_ == &sync_) {
+            sync_.clear();
+        }
+#endif
 #if CONFIG_HC_AUDIO_MP3
         if (media_ == &media_mp3_) {
             media_mp3_.close();
@@ -565,11 +673,24 @@ private:
 #endif
     }
 
-    void write(const int16_t *samples, size_t count)
+    // The samples to the DMA; with the synced stream (CONFIG_HC_AUDIO_SYNC) the time the last of
+    // them will have left it (dma_timing.hpp), else 0. Exact for a write of a whole DMA buffer
+    // into a fresh one, which the stream's writes are: every sound and pause ends on a buffer's end.
+    int64_t write(const int16_t *samples, size_t count)
     {
         size_t written = 0;
+#if CONFIG_HC_AUDIO_SYNC
+        const int64_t before = esp_timer_get_time();
+#endif
         i2s_channel_write(g_channel, samples, count * sizeof(int16_t), &written, portMAX_DELAY);
         fill_ = static_cast<uint32_t>((fill_ + count) % kDmaFrames);
+#if CONFIG_HC_AUDIO_SYNC
+        finish_us_ = detail::dma_finish_us(before, esp_timer_get_time(), g_sent_us.load(std::memory_order_relaxed),
+                                           detail::dma_ring_us(kDmaBuffers, kDmaFrames, rate_));
+        return finish_us_;
+#else
+        return 0;
+#endif
     }
 
     void write_silence(uint32_t samples)
@@ -645,6 +766,13 @@ private:
     detail::Mp3Source media_mp3_;
 #endif
     Source *media_ = nullptr;
+#if CONFIG_HC_AUDIO_SYNC
+    detail::SyncSource sync_;
+    // the division's remainder of the stream's frames dropped under a sound (drop_synced)
+    uint32_t sync_rest_ = 0;
+    // when the last write's samples will have left the DMA (write())
+    int64_t finish_us_ = 0;
+#endif
     // the player's position: where it started (or was sought to) and the samples since
     uint32_t media_start_ms_ = 0;
     uint64_t media_samples_ = 0;
@@ -872,6 +1000,9 @@ esp_err_t start(const Config &config)
     if (err == ESP_OK) {
         i2s_event_callbacks_t callbacks{};
         callbacks.on_send_q_ovf = on_send_overflow;
+#if CONFIG_HC_AUDIO_SYNC
+        callbacks.on_sent = on_sent;
+#endif
         i2s_channel_register_event_callback(g_channel, &callbacks, nullptr);
     }
 #endif
@@ -884,6 +1015,12 @@ esp_err_t start(const Config &config)
 #endif
 #if CONFIG_HC_AUDIO_MP3
     detail::Mp3Source::init();
+#endif
+#if CONFIG_HC_AUDIO_SYNC
+    // before anything writes to it: the stream's writer may start before sync_start()
+    if (err == ESP_OK && !detail::SyncSource::create()) {
+        ESP_LOGW(kTag, "no memory for the synced stream's queue");
+    }
 #endif
     if (err == ESP_OK) {
         g_queue = xQueueCreate(kQueueLength, sizeof(Request));
@@ -1068,6 +1205,47 @@ void set_media_ended(MediaEnded callback)
 {
     g_media_ended = callback;
 }
+
+#if CONFIG_HC_AUDIO_SYNC
+bool sync_start(SyncPlayed played, SyncReplaced replaced)
+{
+    if (g_queue == nullptr || !detail::SyncSource::create()) {
+        return false;
+    }
+    // read by the task after it took the request below
+    g_sync_played = played;
+    g_sync_replaced = replaced;
+    detail::spectrum_prepare();
+    g_media_state.store(MediaState::Playing);
+    g_media_position_ms.store(0);
+    g_media_duration_ms.store(0);
+    if (!post(make(Kind::Sync))) {
+        g_media_state.store(MediaState::Idle);
+        return false;
+    }
+    return true;
+}
+
+size_t sync_write(const int16_t *samples, size_t count, uint32_t rate, uint32_t timeout_ms)
+{
+    return detail::SyncSource::write(samples, count, rate, timeout_ms);
+}
+
+void sync_stop()
+{
+    post(make(Kind::SyncStop));
+}
+
+void sync_set_muted(bool muted)
+{
+    g_sync_muted.store(muted);
+}
+
+size_t sync_queued(uint32_t &rate)
+{
+    return detail::SyncSource::queued(rate);
+}
+#endif
 
 std::shared_ptr<const formats::Mp3Tags> media_tags(uint32_t &serial)
 {

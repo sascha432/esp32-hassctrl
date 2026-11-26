@@ -40,6 +40,14 @@ void set_motion_sensor(bool present);
 // the backlight the UI asked for, in percent (the window title shows it)
 uint8_t backlight_percent();
 
+#if CONFIG_HC_SENDSPIN
+// Music Assistant's player (Sendspin) of the sample data: its state on the Sound page, the
+// pairing code of the alert strip, its track on the Player page (Plays: a track of 4:12 at 1:23,
+// in a group of two rooms)
+enum class MusicAssistantSample : uint8_t { Off, Waiting, Pairing, NotPaired, Connected, Plays, PlaysMuted };
+void set_music_assistant(MusicAssistantSample sample);
+#endif
+
 const hc::ui::Backend &backend();
 
 // the scenario's Home Assistant is connected: the sample values arrive (sample_hass.cpp)

@@ -19,6 +19,7 @@ struct DashboardAccess;
 struct BackupAccess;
 struct CameraAccess;
 struct PlayerAccess;
+struct SendspinAccess;
 }
 
 namespace hc::webserver::detail {
@@ -105,6 +106,8 @@ void register_camera_routes(httpd_handle_t server, const CameraAccess *camera);
 void register_player_routes(httpd_handle_t server, const PlayerAccess *player);
 // nothing without the clock
 void register_time_routes(httpd_handle_t server, bool time);
+// nullptr: no routes
+void register_sendspin_routes(httpd_handle_t server, const SendspinAccess *sendspin);
 #endif
 #if CONFIG_HC_SDCARD
 // the SD card page (api_sd.cpp); the server makes room for kSdRoutes more handlers

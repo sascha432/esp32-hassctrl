@@ -15,6 +15,9 @@
 #include "hc/motion/motion.hpp"
 #include "hc/network/network.hpp"
 #include "hc/platform/time_sync.hpp"
+#if CONFIG_HC_SENDSPIN
+#include "hc/sendspin/sendspin.hpp"
+#endif
 #include "hc/ui/ui.hpp"
 #include "hc/webserver/webserver.hpp"
 #include "ui_backend.hpp"
@@ -307,6 +310,32 @@ void read_sound(const Node &value, bool apply, backup::Report &report)
         be.set_vibration(vibration);
     }
 }
+
+#if CONFIG_HC_SENDSPIN
+// --------------------------------------------------------------------------------- sendspin
+
+// Music Assistant's player (docs/home-assistant/music-assistant.md): on or off, and unpaired
+// access. The pairings are the device's own: no export carries them, an import keeps them.
+void write_sendspin(backup::Writer &out)
+{
+    const hc::sendspin::Settings s = hc::sendspin::settings();
+    out.section("sendspin");
+    out.boolean("enabled", s.enabled);
+    out.boolean("allow_unpaired", s.unpaired);
+}
+
+void read_sendspin(const Node &value, bool apply, backup::Report &report)
+{
+    hc::sendspin::Settings s = hc::sendspin::settings();
+    backup::Fields fields(value, "sendspin", report);
+    fields.boolean("enabled", s.enabled);
+    fields.boolean("allow_unpaired", s.unpaired);
+    fields.finish();
+    if (apply) {
+        hc::sendspin::set_settings(s);
+    }
+}
+#endif
 
 // ------------------------------------------------------------------------------------ alarm
 
@@ -730,7 +759,11 @@ bool read_dashboard(std::string_view text, bool apply, String &error)
 // in this order: the Home Assistant URL may need the network, the dashboard comes last
 const backup::Section kSections[] = {
     {"network", write_network, read_network}, {"display", write_display, read_display},
-    {"sound", write_sound, read_sound},       {"alarm", write_alarm, read_alarm, has_alarm},
+    {"sound", write_sound, read_sound},
+#if CONFIG_HC_SENDSPIN
+    {"sendspin", write_sendspin, read_sendspin},
+#endif
+    {"alarm", write_alarm, read_alarm, has_alarm},
     {"camera", write_camera, read_camera, has_camera}, {"hass", write_hass, read_hass},
     {"time", write_time, read_time},          {"webui", write_webui, read_webui},
 };

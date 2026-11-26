@@ -156,6 +156,7 @@ enum class FileResult : uint8_t { Ok, NoCard, BadName, NotFound, Exists, NotEmpt
 // Interrupted while an alarm or a sound of Home Assistant plays over it.
 enum class PlayerState : uint8_t { Idle, Playing, Paused, Failed, Buffering, Interrupted };
 enum class PlayerRepeat : uint8_t { Off, All, One };
+enum class MusicAssistant : uint8_t { None, Ready, Plays };
 
 struct PlayerInfo {
     PlayerState state;
@@ -175,6 +176,38 @@ struct PlayerInfo {
     uint32_t error_serial;
     // changes when the cover of what plays changes (player_cover)
     uint32_t cover_serial;
+    // Music Assistant's player (Sendspin, CONFIG_HC_SENDSPIN): None without it or while it is
+    // off, Ready while Music Assistant could play here, Plays while the page shows its music
+    // (title, cover, controls are Music Assistant's then)
+    MusicAssistant music_assistant;
+    // Music Assistant's group the device plays in ("Living room + Kitchen"), empty otherwise
+    char group[65];
+    // the position slider seeks (a file of known length, a track of Music Assistant that is no
+    // live stream)
+    bool can_seek;
+    // Music Assistant takes "switch": the device goes to the next group that plays
+    bool can_switch;
+    // Music Assistant muted the device
+    bool muted;
+};
+#endif
+
+#if CONFIG_HC_SENDSPIN
+// Music Assistant's player (components/sendspin): NotPaired is a server connected that has to
+// pair first (unpaired access is off)
+enum class SendspinState : uint8_t { Off, Waiting, Pairing, NotPaired, Connected };
+
+struct SendspinInfo {
+    SendspinState state;
+    bool enabled;
+    // any Music Assistant may play without pairing
+    bool unpaired;
+    char server[65];
+    char group[65];
+    // the delay Music Assistant set for the device
+    uint16_t delay_ms;
+    // "482 913" while Music Assistant pairs, else empty
+    char pairing_code[8];
 };
 #endif
 
@@ -429,6 +462,15 @@ struct Backend {
     // Home Assistant's media library: the folder `id` (empty: the top) comes back through
     // take_event as a core::MediaList stamped with `generation`.
     void (*media_browse)(std::string_view id, uint32_t generation);
+#endif
+#if CONFIG_HC_SENDSPIN
+    // Music Assistant's player (Sendspin): its state for the Sound page and the pairing code of the
+    // alert strip; on or off and unpaired access (stored later, like the other switches); its
+    // pairings forgotten; the device to the next group of Music Assistant that plays
+    void (*sendspin_info)(SendspinInfo &out);
+    void (*set_sendspin)(bool enabled, bool unpaired);
+    void (*sendspin_forget)();
+    void (*player_switch_group)();
 #endif
 
     void (*device_info)(DeviceInfo &out);

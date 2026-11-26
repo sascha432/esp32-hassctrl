@@ -1,0 +1,14 @@
+menu "hassctrl Sendspin"
+
+config HC_SENDSPIN
+    bool "Sendspin player for Music Assistant"
+    depends on HC_UI_PLAYER
+    default y
+    select HC_AUDIO_SYNC
+    help
+        Plays music from Music Assistant over the Sendspin protocol, in step with Music
+        Assistant's other speakers, with what plays on the Player page and its controls
+        (docs/architecture.md section 9.6, Sendspin). Off at runtime until switched on in
+        Settings, Sound or on the web Player page.
+
+endmenu

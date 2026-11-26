@@ -1,9 +1,11 @@
 // Settings, Sound (docs/ui/lvgl/lvgl-settings.md section 3, Sound): only with an audio output or a vibration
 // motor (sound::page_available()). The volume is also on quick settings (volume_card()). The
-// Microphone section only with one (Backend::mic_settings), its meter only while the page shows.
+// Music Assistant section only with Sendspin (Backend::sendspin_info), the Microphone section only
+// with one (Backend::mic_settings), its meter only while the page shows.
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "settings.hpp"
 #include "settings_pages.hpp"
@@ -275,6 +277,199 @@ void mic_section(lv_obj_t *col)
         LV_EVENT_DELETE, nullptr);
 }
 
+#if CONFIG_HC_SENDSPIN
+// ------------------------------------------------------------------------- Music Assistant
+
+// what the section shows follows the player's state, checked this often
+constexpr uint32_t kSendspinMs = 1000;
+
+struct Sendspin {
+    lv_obj_t *enabled = nullptr;
+    lv_obj_t *unpaired_row = nullptr;
+    lv_obj_t *unpaired = nullptr;
+    lv_obj_t *server_row = nullptr;
+    lv_obj_t *group_row = nullptr;
+    lv_obj_t *delay_row = nullptr;
+    lv_obj_t *buttons = nullptr;
+    lv_obj_t *text = nullptr;
+    lv_timer_t *timer = nullptr;
+    char device[24] = {};
+    // what the rows show, so they change only when it does
+    SendspinInfo shown{};
+    bool first = true;
+};
+
+Sendspin g_ss;
+
+void set_visible(lv_obj_t *obj, bool visible)
+{
+    if (visible) {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void set_switch(lv_obj_t *sw, bool on)
+{
+    if (on) {
+        lv_obj_add_state(sw, LV_STATE_CHECKED);
+    } else {
+        lv_obj_clear_state(sw, LV_STATE_CHECKED);
+    }
+}
+
+void row_text(lv_obj_t *row, const char *text, uint32_t color)
+{
+    lv_obj_t *value = t::row_value(row);
+    t::line_text(value, text);
+    lv_obj_set_style_text_color(value, t::color(color), 0);
+}
+
+// The rows of the state: off only the switch; on the unpaired switch, the server (or the code
+// while Music Assistant pairs: the alert strip, which shows it on the dashboard, is not seen in
+// Settings), with a server the group, the delay and Forget pairings.
+bool same(const SendspinInfo &a, const SendspinInfo &b)
+{
+    return a.state == b.state && a.enabled == b.enabled && a.unpaired == b.unpaired && a.delay_ms == b.delay_ms &&
+           std::strcmp(a.server, b.server) == 0 && std::strcmp(a.group, b.group) == 0 &&
+           std::strcmp(a.pairing_code, b.pairing_code) == 0;
+}
+
+void sendspin_show(const SendspinInfo &s)
+{
+    if (!g_ss.first && same(s, g_ss.shown)) {
+        return;
+    }
+    g_ss.first = false;
+    g_ss.shown = s;
+    const bool on = s.enabled;
+    const bool connected = s.state == SendspinState::Connected;
+    set_switch(g_ss.enabled, on);
+    set_switch(g_ss.unpaired, s.unpaired);
+    set_visible(g_ss.unpaired_row, on);
+    set_visible(g_ss.server_row, on);
+    set_visible(g_ss.group_row, connected);
+    set_visible(g_ss.delay_row, connected);
+    set_visible(g_ss.buttons, on);
+
+    char value[96];
+    uint32_t color = t::kTextValue;
+    char text[320];
+    uint32_t text_color = t::kTextValue;
+    switch (s.state) {
+    case SendspinState::Off:
+        std::snprintf(value, sizeof(value), "Off");
+        std::snprintf(text, sizeof(text),
+                      "Plays music from Music Assistant, in step with its other speakers. Off: Music Assistant "
+                      "does not see this device.");
+        break;
+    case SendspinState::Waiting:
+        std::snprintf(value, sizeof(value), "Waiting");
+        color = t::kTextMuted;
+        std::snprintf(text, sizeof(text),
+                      "Music Assistant finds this device as %s. When it pairs, a code shows at the top of the "
+                      "screen: type it in Music Assistant. Allow unpaired lets any Music Assistant on the "
+                      "network play without a code.",
+                      g_ss.device);
+        break;
+    case SendspinState::Pairing:
+        if (s.pairing_code[0] != 0) {
+            std::snprintf(value, sizeof(value), "Code %s", s.pairing_code);
+            color = t::kText;
+        } else {
+            std::snprintf(value, sizeof(value), "Pairing ...");
+        }
+        std::snprintf(text, sizeof(text), "%s asks to pair: type the code in Music Assistant.",
+                      s.server[0] != 0 ? s.server : "Music Assistant");
+        break;
+    case SendspinState::NotPaired:
+        // the text below names the server: a long name does not fit the row with it
+        std::snprintf(value, sizeof(value), "Not paired");
+        color = t::kAlert;
+        std::snprintf(text, sizeof(text),
+                      "%s connected without pairing. Pair the device in Music Assistant (its settings, "
+                      "Players), or switch on Allow unpaired.",
+                      s.server[0] != 0 ? s.server : "Music Assistant");
+        text_color = t::kAlert;
+        break;
+    case SendspinState::Connected:
+        std::snprintf(value, sizeof(value), "%s", s.server[0] != 0 ? s.server : "Music Assistant");
+        std::snprintf(text, sizeof(text),
+                      "Music Assistant finds this device as %s. Allow unpaired lets any Music Assistant on the "
+                      "network play without a code. The delay is set in Music Assistant.",
+                      g_ss.device);
+        break;
+    }
+    row_text(g_ss.server_row, value, color);
+    row_text(g_ss.group_row, s.group, t::kTextValue);
+    std::snprintf(value, sizeof(value), "%u ms", static_cast<unsigned>(s.delay_ms));
+    row_text(g_ss.delay_row, value, t::kTextValue);
+    lv_label_set_text(g_ss.text, text);
+    lv_obj_set_style_text_color(g_ss.text, t::color(text_color), 0);
+}
+
+void sendspin_update(lv_timer_t *)
+{
+    SendspinInfo s{};
+    backend().sendspin_info(s);
+    sendspin_show(s);
+}
+
+void sendspin_store()
+{
+    backend().set_sendspin(lv_obj_has_state(g_ss.enabled, LV_STATE_CHECKED),
+                           lv_obj_has_state(g_ss.unpaired, LV_STATE_CHECKED));
+    // the switches show what was asked; the rows follow the state with the next update
+    sendspin_update(nullptr);
+}
+
+// a row with a switch whose row stays (touch_switch() does not give the row back)
+lv_obj_t *switch_row(lv_obj_t *parent, const char *name, bool on, lv_obj_t *&row)
+{
+    row = t::row(parent, name, "", false, nullptr);
+    return t::toggle(row, on, [](lv_event_t *) { sendspin_store(); });
+}
+
+void music_assistant_section(lv_obj_t *col)
+{
+    if (backend().sendspin_info == nullptr) {
+        return;
+    }
+    g_ss = {};
+    DeviceInfo device{};
+    backend().device_info(device);
+    std::snprintf(g_ss.device, sizeof(g_ss.device), "%s", device.name);
+    SendspinInfo s{};
+    backend().sendspin_info(s);
+
+    section(col, "Music Assistant");
+    lv_obj_t *enabled_row = nullptr;
+    g_ss.enabled = switch_row(col, "Sendspin", s.enabled, enabled_row);
+    g_ss.unpaired = switch_row(col, "Allow unpaired", s.unpaired, g_ss.unpaired_row);
+    g_ss.server_row = t::row(col, "Server", "", false, nullptr);
+    g_ss.group_row = t::row(col, "Group", "", false, nullptr);
+    g_ss.delay_row = t::row(col, "Delay", "", false, nullptr);
+    g_ss.buttons = button_row(col);
+    t::button(g_ss.buttons, "Forget pairings", [](lv_event_t *) {
+        settings::confirm("Forget pairings?",
+                          "Every Music Assistant paired with this device has to pair again before it can play here.",
+                          "Forget", true, [](void *) { backend().sendspin_forget(); }, nullptr);
+    });
+    g_ss.text = text_block(col, "");
+    sendspin_show(s);
+
+    g_ss.timer = lv_timer_create(sendspin_update, kSendspinMs, nullptr);
+    lv_obj_add_event_cb(
+        col,
+        [](lv_event_t *) {
+            lv_timer_del(g_ss.timer);
+            g_ss = {};
+        },
+        LV_EVENT_DELETE, nullptr);
+}
+#endif
+
 // the motor's switch, only with one
 void vibration_section(lv_obj_t *col)
 {
@@ -294,7 +489,7 @@ void vibration_section(lv_obj_t *col)
 
 } // namespace
 
-void volume_card(lv_obj_t *parent)
+lv_obj_t *volume_card(lv_obj_t *parent)
 {
     lv_obj_t *slider = slider_card(parent, "Volume", 0, 100, sound_settings().volume, [](lv_event_t *event) {
         SoundSettings changed = sound_settings();
@@ -311,6 +506,7 @@ void volume_card(lv_obj_t *parent)
             }
         },
         LV_EVENT_RELEASED, nullptr);
+    return slider;
 }
 
 Built sound_page(lv_obj_t *content)
@@ -337,6 +533,9 @@ Built sound_page(lv_obj_t *content)
         });
     }
     text_block(col, "Touch sounds play at this volume, none at 0 %. The alarm always rings at full volume.");
+#if CONFIG_HC_SENDSPIN
+    music_assistant_section(col);
+#endif
     mic_section(col);
     vibration_section(col);
     return {"Sound", nullptr};

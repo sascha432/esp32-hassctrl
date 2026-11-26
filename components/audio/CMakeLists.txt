@@ -7,6 +7,10 @@ if(CONFIG_HC_AUDIO)
     if(CONFIG_HC_UI_PLAYER)
         list(APPEND srcs "src/spectrum.cpp" "src/wav_source.cpp")
     endif()
+    if(CONFIG_HC_AUDIO_SYNC)
+        # the stream of Sendspin (components/sendspin), kept in step by its library
+        list(APPEND srcs "src/sync_source.cpp")
+    endif()
     if(CONFIG_HC_AUDIO_TOUCH_SOUND)
         list(APPEND srcs "src/click.cpp")
     endif()
@@ -19,4 +23,4 @@ endif()
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS "include"
                        REQUIRES core esp_common formats
-                       PRIV_REQUIRES esp_driver_i2s freertos heap)
+                       PRIV_REQUIRES esp_driver_i2s esp_timer freertos heap)

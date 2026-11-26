@@ -887,7 +887,9 @@ const views = {
 
   // #if CONFIG_HC_UI_PLAYER
   // The media player of the device, as its Player page on the screen shows it (docs/ui/web/web-app.md
-  // section 4): what plays, the buttons, the volume and what comes next. The music starts on the device.
+  // section 4): what plays, the buttons, the volume and what comes next. The music starts on the device
+  // or comes from Music Assistant (Sendspin): then its group shows, the buttons control Music Assistant,
+  // and the card below switches Sendspin on and off (only where /api/sendspin answers).
   async player(page) {
     page.render(`<h1>Player</h1><div id="player">Loading ...</div>`);
     let p;
@@ -914,6 +916,7 @@ const views = {
           <div class="min-w-0">
             <div id="player-title" class="fs-5 fw-semibold text-break"></div>
             <div id="player-tags" class="text-body-secondary text-break"></div>
+            <div id="player-group" class="small text-body-secondary text-break" hidden></div>
             <div id="player-state" class="small text-body-secondary"></div>
           </div>
         </div>
@@ -928,11 +931,12 @@ const views = {
         <div class="d-flex justify-content-center gap-2 mb-3">
           <button id="player-shuffle" class="btn btn-sm btn-outline-secondary" type="button">Shuffle</button>
           <button id="player-repeat" class="btn btn-sm btn-outline-secondary" type="button">Repeat</button>
+          <button id="player-switch" class="btn btn-sm btn-outline-secondary" type="button" hidden>Switch group</button>
         </div>
         <label class="form-label" for="player-volume">Volume <span id="player-volume-value" class="text-body-secondary"></span></label>
         <input id="player-volume" type="range" class="form-range" min="0" max="100" aria-label="Volume">`) +
-      `<div id="player-next-card"></div>` +
-      `<p class="small text-body-secondary">The music starts on the device: a media tile of the dashboard, or the SD card's file manager.</p>`;
+      `<div id="player-next-card"></div>` + `<div id="player-ma"></div>` +
+      `<p class="small text-body-secondary">The music starts on the device (a media tile of the dashboard, the SD card's file manager) or comes from Music Assistant.</p>`;
     // a slider that is being moved is not set by the next answer
     const held = new Set();
     for (const id of ["player-seek", "player-volume"]) {
@@ -952,6 +956,7 @@ const views = {
     button("player-stop", () => ({ action: "stop" }));
     button("player-shuffle", () => ({ shuffle: p.shuffle ? "0" : "1" }));
     button("player-repeat", () => ({ repeat: { off: "all", all: "one", one: "off" }[p.repeat] }));
+    button("player-switch", () => ({ action: "switch" }));
     $("#player-seek").onchange = (e) => {
       held.delete("player-seek");
       if (p.duration_ms) send({ seek: Math.round(e.target.value * p.duration_ms / 1000) }).catch((err) => toast(err.message, "danger"));
@@ -967,6 +972,10 @@ const views = {
       const loaded = p.count > 0 || p.state === "buffering";
       $("#player-title").textContent = loaded && p.title ? p.title : "Nothing queued";
       $("#player-tags").textContent = [p.artist, p.album].filter(Boolean).join(" \u00b7 ");
+      const fromMa = p.source === "music_assistant";
+      $("#player-group").hidden = !fromMa;
+      $("#player-group").textContent = fromMa ? ["Music Assistant", p.group].filter(Boolean).join(" \u00b7 ") : "";
+      $("#player-switch").hidden = !p.can_switch;
       $("#player-state").textContent = [loaded ? states[p.state] : "", p.count > 1 ? `${p.index + 1} of ${p.count}` : ""]
         .filter(Boolean).join(" \u00b7 ");
       const playing = ["playing", "buffering", "interrupted"].includes(p.state);
@@ -979,7 +988,7 @@ const views = {
       $("#player-repeat").classList.toggle("btn-primary", p.repeat !== "off");
       $("#player-repeat").classList.toggle("btn-outline-secondary", p.repeat === "off");
       const seek = $("#player-seek");
-      seek.disabled = !p.duration_ms;
+      seek.disabled = !p.duration_ms || p.can_seek === false;
       if (!held.has("player-seek")) {
         seek.value = p.duration_ms ? Math.round(p.position_ms * 1000 / p.duration_ms) : 0;
         $("#player-at").textContent = loaded ? clock(p.position_ms) : "";
@@ -987,7 +996,7 @@ const views = {
       $("#player-length").textContent = p.duration_ms ? clock(p.duration_ms) : "";
       if (!held.has("player-volume")) {
         $("#player-volume").value = p.volume;
-        $("#player-volume-value").textContent = p.volume;
+        $("#player-volume-value").textContent = p.muted ? `${p.volume}, muted by Music Assistant` : p.volume;
       }
       if (p.cover_serial !== coverSerial) {
         coverSerial = p.cover_serial;
@@ -1015,6 +1024,60 @@ const views = {
     };
     draw();
     page.live("/api/player", (state) => { p = state; draw(); });
+
+    // Music Assistant's player (Sendspin, docs/home-assistant/music-assistant.md): on or off, unpaired
+    // access, what it is connected to. The pairing code shows on the device's screen only.
+    let ma = null;
+    try {
+      ma = await api("/api/sendspin");
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
+    if (!ma) return;
+    const maStates = {
+      off: "off", waiting: "waiting for Music Assistant", pairing: "pairing: the code is on the device's screen",
+      not_paired: '<span class="text-danger">connected, not paired</span>', connected: "connected",
+    };
+    const drawMa = (s) => {
+      const box = $("#player-ma");
+      if (!box || box.contains(document.activeElement)) return;
+      const stream = s.codec ? `${esc(s.codec)}, ${s.rate / 1000} kHz, ${s.channels === 1 ? "mono" : `${s.channels} channels`}` : "none";
+      box.innerHTML = card("Music Assistant", `
+        <div class="form-check form-switch mb-2">
+          <input class="form-check-input" type="checkbox" role="switch" id="ma-on" ${s.enabled ? "checked" : ""}>
+          <label class="form-check-label" for="ma-on">Sendspin: play from Music Assistant</label>
+        </div>
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" role="switch" id="ma-unpaired" ${s.unpaired ? "checked" : ""} ${s.enabled ? "" : "disabled"}>
+          <label class="form-check-label" for="ma-unpaired">Allow unpaired</label>
+        </div>
+        ${s.enabled ? facts([
+          ["State", maStates[s.state] || esc(s.state)],
+          ["Server", s.server ? esc(s.server) + (s.paired ? ", paired" : "") : "-"],
+          ...(s.state === "connected" ? [["Group", esc(s.group)], ["Stream", stream],
+            ["Delay", `${s.delay_ms} ms <span class="text-body-secondary small">(set in Music Assistant)</span>`]] : []),
+        ]) : ""}
+        ${s.enabled ? '<div class="d-flex justify-content-end mt-3"><button id="ma-forget" class="btn btn-sm btn-outline-danger" type="button">Forget pairings</button></div>' : ""}
+        <p class="small text-body-secondary mt-3 mb-0">When Music Assistant pairs, the code shows on the device's screen, not here: type it in Music Assistant. Allow unpaired lets any Music Assistant on the network play without a code.</p>`);
+      const set = (form) => (event) => api("/api/sendspin", form(event.target))
+        .then(() => event.target.blur(), (e) => toast(e.message, "danger"));
+      $("#ma-on").onchange = set((input) => ({ enabled: input.checked ? "1" : "0" }));
+      $("#ma-unpaired").onchange = set((input) => ({ unpaired: input.checked ? "1" : "0" }));
+      const forget = $("#ma-forget");
+      if (forget) {
+        forget.onclick = (e) => busy(e.target, async () => {
+          if (!confirm("Forget pairings? Every Music Assistant paired with this device has to pair again before it can play here.")) return;
+          await api("/api/sendspin", { action: "forget" });
+          e.target.blur();
+        });
+      }
+    };
+    drawMa(ma);
+    page.live("/api/sendspin", (state) => drawMa((ma = state)));
+    // a push that came while a switch had the focus is drawn when the focus leaves
+    $("#player-ma").addEventListener("focusout", (event) => {
+      if (!$("#player-ma").contains(event.relatedTarget)) setTimeout(() => drawMa(ma));
+    });
   },
   // #endif
 

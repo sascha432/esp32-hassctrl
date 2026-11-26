@@ -38,6 +38,10 @@
 #if CONFIG_HC_UI_PLAYER
 #include "hc/player/player.hpp"
 #endif
+#if CONFIG_HC_SENDSPIN
+#include "esp_app_desc.h"
+#include "hc/sendspin/sendspin.hpp"
+#endif
 #include "hc/light_sensor/ldr.hpp"
 #include "hc/light_sensor/light_sensor.hpp"
 #include "hc/logbuf/logbuf.hpp"
@@ -222,6 +226,26 @@ void start_audio(const hc::board::Info &board)
 #if CONFIG_HC_UI_PLAYER
     hc::player::start();
 #endif
+}
+#endif
+
+#if CONFIG_HC_SENDSPIN
+// Music Assistant's player (docs/architecture.md section 9.6, Sendspin), after the network. The
+// last one to start music wins: a stream from Music Assistant stops the device's own player, the
+// player's music makes the device leave its group (components/audio tells components/sendspin).
+// One volume: Music Assistant's sets the device's, the device's is reported to it (ui_sound).
+void start_sendspin()
+{
+    const hc::sendspin::Config config{.name = hc::platform::device_name(),
+                                      .product = hc::board::info().name,
+                                      .version = esp_app_get_description()->version,
+                                      .volume = hc::audio::volume(),
+                                      .events = {.stream_start = [] { hc::player::stop(); },
+                                                 .volume = ui_sound::follow_volume,
+                                                 .pairing_code = nullptr}};
+    if (hc::sendspin::start(config) != ESP_OK) {
+        ESP_LOGE(kTag, "Sendspin did not start");
+    }
 }
 #endif
 
@@ -684,8 +708,14 @@ extern "C" void app_main()
             ESP_LOGE(kTag, "dashboard did not start");
         }
 #if CONFIG_HC_UI_PLAYER
-        // the music stops for an update: the flash writes starve its buffer in PSRAM
-        hc::ota::set_on_start([](hc::ota::Target) { hc::player::stop(); });
+        // the music stops for an update: the flash writes starve its buffer in PSRAM (Music
+        // Assistant's group plays on without the device)
+        hc::ota::set_on_start([](hc::ota::Target) {
+            hc::player::stop();
+#if CONFIG_HC_SENDSPIN
+            hc::sendspin::leave();
+#endif
+        });
 #endif
         if (hc::webserver::start({.device_name = hc::platform::device_name(),
                                   .hass = &kHassAccess,
@@ -699,12 +729,18 @@ extern "C" void app_main()
 #if CONFIG_HC_UI_PLAYER
                                   .player = &ui_player::web_access(),
 #endif
+#if CONFIG_HC_SENDSPIN
+                                  .sendspin = &ui_player::sendspin_web_access(),
+#endif
                                   }) != ESP_OK) {
             ESP_LOGE(kTag, "web server did not start");
         }
         if (hc::hass::start() != ESP_OK) {
             ESP_LOGE(kTag, "Home Assistant connection did not start");
         }
+#if CONFIG_HC_SENDSPIN
+        start_sendspin();
+#endif
     }
 
     // After an update the bootloader only keeps this firmware if it confirms itself: until then a

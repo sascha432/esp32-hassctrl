@@ -219,6 +219,11 @@ The alert strip ([lvgl-dashboard.md](lvgl-dashboard.md) section 1.1):
   says its weight: `kAlert` for problems, `kTextValue` for progress, `kTextLabel` for the hint.
 * **It slides down from the top** when it appears (250 ms, easing out) and back up when it goes
   (easing in). A new text on a strip that is there replaces the old one without a slide.
+* Music Assistant's pairing code (Sendspin) is the first of the state messages: "♫ Pair with
+  <server>" in `kTextValue`, the six digits in `font_huge()` below it ("482 913") and "Type this
+  code in Music Assistant" in `font_small()`, `kTextLabel`. It wakes the screen when it comes, stays
+  until Music Assistant paired or gave up, and a tap opens Settings, Sound (which shows the code
+  too: Settings cover the strip).
 * One message at a time: an event message before the state messages, a newer event replaces
   the older one (no new slide, only the text changes); then Wi-Fi problems, connecting, Home
   Assistant problems, the hint. An event message stays 5 s, or, for something that goes on,

@@ -243,8 +243,10 @@ void handle(const Msg &msg)
             t.awake_holds |= msg.index;
         } else if ((t.awake_holds & msg.index) != 0) {
             t.awake_holds &= static_cast<uint8_t>(~msg.index);
-            // the delay counts from the end of the hold
-            g_activity_at.store(now());
+            // the delay counts from the end of the hold, except a clock measurement's
+            if (msg.index != static_cast<uint8_t>(AwakeHold::Stream)) {
+                g_activity_at.store(now());
+            }
         }
         break;
     case MsgType::Activity:

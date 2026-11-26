@@ -8,6 +8,9 @@
 
 #include "hc/audio/audio.hpp"
 #include "hc/platform/settings.hpp"
+#if CONFIG_HC_SENDSPIN
+#include "hc/sendspin/sendspin.hpp"
+#endif
 #include "hc/platform/storage.hpp"
 #if CONFIG_HC_SDCARD
 #include "hc/sdcard/sdcard.hpp"
@@ -70,6 +73,12 @@ bool get_sound(hc::ui::SoundSettings &out)
 
 void set_sound(const hc::ui::SoundSettings &settings)
 {
+#if CONFIG_HC_SENDSPIN
+    // a volume chosen on the device: Music Assistant shows it
+    if (settings.volume != stored_sound().volume) {
+        hc::sendspin::set_volume(settings.volume);
+    }
+#endif
     g_sound = settings;
     g_sound_loaded = true;
     hc::audio::set_volume(g_sound.volume);
@@ -396,6 +405,18 @@ void apply_stored_volume()
 {
     hc::audio::set_volume(stored_sound().volume);
 }
+
+#if CONFIG_HC_SENDSPIN
+void follow_volume(uint8_t volume)
+{
+    hc::ui::SoundSettings settings = stored_sound();
+    settings.volume = volume;
+    g_sound = settings;
+    g_sound_loaded = true;
+    hc::audio::set_volume(volume);
+    hc::platform::set_blob_later(kUiNamespace, kSoundKey, &g_sound, sizeof(g_sound));
+}
+#endif
 #else
 bool (*const sound_settings)(hc::ui::SoundSettings &) = nullptr;
 void (*const set_sound_settings)(const hc::ui::SoundSettings &) = nullptr;

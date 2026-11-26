@@ -131,6 +131,43 @@ void open_chain(std::initializer_list<ui::settings::Page> pages)
     }
 }
 
+lv_obj_t *find_label(lv_obj_t *obj, const char *text, bool exact);
+
+// Settings' page scrolled so the section `title` is at its top (a section below the screen's end),
+// once the page is on the screen (Settings loads its screen with the next frame)
+void scroll_to_section(const char *title)
+{
+    static const char *pending = nullptr;
+    pending = title;
+    lv_timer_t *timer = lv_timer_create(
+        [](lv_timer_t *) {
+            lv_obj_update_layout(lv_scr_act());
+            lv_obj_t *label = find_label(lv_scr_act(), pending, true);
+            if (label == nullptr) {
+                return;
+            }
+            // the page's column: the first parent that scrolls (a card's name lies deeper in it)
+            lv_obj_t *column = lv_obj_get_parent(label);
+            while (column != nullptr && !lv_obj_has_flag(column, LV_OBJ_FLAG_SCROLLABLE)) {
+                column = lv_obj_get_parent(column);
+            }
+            if (column != nullptr) {
+                const lv_coord_t y = label->coords.y1 - column->coords.y1 + lv_obj_get_scroll_top(column);
+                lv_obj_scroll_to_y(column, y - 8, LV_ANIM_OFF);
+            }
+        },
+        300, nullptr);
+    lv_timer_set_repeat_count(timer, 1);
+}
+
+// Settings, Sound with Music Assistant's section in `sample`, scrolled to it
+void open_sound_music_assistant(sample::MusicAssistantSample state)
+{
+    sample::set_music_assistant(state);
+    ui::settings::open(ui::settings::Page::Sound);
+    scroll_to_section("Music Assistant");
+}
+
 const Page kPages[] = {
     {"dashboard", "the main page of the dashboard (the start screen with --dashboard none)",
      [] {
@@ -243,6 +280,37 @@ const Page kPages[] = {
          sample::backend().player_play_folder("music/Albums", "Albums");
          ui::settings::open_alone(ui::settings::Page::Media, nullptr);
          ui::settings::push(ui::settings::Page::Player);
+     }},
+    {"player-ma", "Settings, the player: Music Assistant plays (its group, Switch group)",
+     [] {
+         sample::set_music_assistant(sample::MusicAssistantSample::Plays);
+         ui::settings::open(ui::settings::Page::Player);
+     }},
+    {"player-ma-muted", "the same, Music Assistant muted the device (the volume card at the end)",
+     [] {
+         sample::set_music_assistant(sample::MusicAssistantSample::PlaysMuted);
+         ui::settings::open(ui::settings::Page::Player);
+         scroll_to_section("Volume");
+     }},
+    {"player-ma-ready", "Settings, the player: nothing plays, Music Assistant could",
+     [] {
+         sample::set_music_assistant(sample::MusicAssistantSample::Connected);
+         ui::settings::open(ui::settings::Page::Player);
+     }},
+    {"sound-ma", "Settings, Sound at Music Assistant's section: connected",
+     [] { open_sound_music_assistant(sample::MusicAssistantSample::Connected); }},
+    {"sound-ma-off", "the same, Sendspin off", [] { open_sound_music_assistant(sample::MusicAssistantSample::Off); }},
+    {"sound-ma-waiting", "the same, on, no Music Assistant yet",
+     [] { open_sound_music_assistant(sample::MusicAssistantSample::Waiting); }},
+    {"sound-ma-pairing", "the same, Music Assistant pairs (the code)",
+     [] { open_sound_music_assistant(sample::MusicAssistantSample::Pairing); }},
+    {"sound-ma-not-paired", "the same, a Music Assistant connected without pairing",
+     [] { open_sound_music_assistant(sample::MusicAssistantSample::NotPaired); }},
+    {"pairing", "the dashboard while Music Assistant pairs: the code in the alert strip",
+     [] {
+         sample::set_music_assistant(sample::MusicAssistantSample::Pairing);
+         close_settings();
+         ui::dashboard::open_page(0);
      }},
 };
 

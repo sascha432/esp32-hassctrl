@@ -3,6 +3,8 @@
 // play/pause, next and stop, shuffle and repeat, and the volume. The player plays on in the
 // background (components/player): the page only shows and controls it, leaving it changes
 // nothing. It opens from the file manager, the media library and the play icon of the status bar.
+// Music Assistant's music (Sendspin, CONFIG_HC_SENDSPIN) shows the same way, with the group it
+// plays in, a Switch group button and its mute; the controls go to Music Assistant then.
 
 #include "settings_pages.hpp"
 
@@ -32,6 +34,8 @@ constexpr float kBarFall = 0.06f;
 constexpr float kPeakFall = 0.012f;
 // the position slider's steps
 constexpr int32_t kSliderSteps = 1000;
+// the volume slider follows a volume set elsewhere (Music Assistant, the web) this often
+constexpr uint32_t kVolumeCheckMs = 500;
 // the cover's side and the spectrum's height (scaled); smaller on a screen less than
 // kShortScreen high (480x320 in landscape), so the controls stay in sight
 constexpr lv_coord_t kCoverPx = 120;
@@ -65,6 +69,15 @@ struct Player {
     lv_obj_t *shuffle_label = nullptr;
     lv_obj_t *repeat_label = nullptr;
     lv_obj_t *message = nullptr;
+    // Music Assistant's group (or that it could play here), its Switch group, the position's card
+    // (greyed out while a stream cannot seek), the volume's slider (its mute)
+    lv_obj_t *chip = nullptr;
+    lv_obj_t *chip_label = nullptr;
+    lv_obj_t *switch_button = nullptr;
+    lv_obj_t *seek_card = nullptr;
+    lv_obj_t *volume_slider = nullptr;
+    bool muted_shown = false;
+    uint32_t volume_checked = 0;
     lv_timer_t *timer = nullptr;
     float bars[kBands] = {};
     float peaks[kBands] = {};
@@ -115,9 +128,113 @@ bool loaded(PlayerState state)
     return state != PlayerState::Idle && state != PlayerState::Failed;
 }
 
+void set_visible(lv_obj_t *obj, bool visible)
+{
+    if (visible) {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+// The chip below the tags: as wide as its text, at most the column; a longer text ends in "...".
+// Empty hides it.
+void show_chip(const char *text)
+{
+    if (text[0] == 0) {
+        set_visible(g.chip, false);
+        return;
+    }
+    if (std::strcmp(lv_label_get_text(g.chip_label), text) != 0 || lv_obj_has_flag(g.chip, LV_OBJ_FLAG_HIDDEN)) {
+        set_visible(g.chip, true);
+        lv_label_set_text(g.chip_label, text);
+        lv_obj_t *column = lv_obj_get_parent(g.chip);
+        lv_obj_update_layout(column);
+        const lv_coord_t room = lv_obj_get_content_width(column) - 2 * t::dim(6) - 2;
+        lv_point_t size;
+        lv_txt_get_size(&size, text, &t::font_small(), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        lv_obj_set_width(g.chip_label, std::min<lv_coord_t>(size.x + 1, std::max<lv_coord_t>(room, 1)));
+    }
+}
+
+// Music Assistant muted the device: the volume card says so and its bar is grey; the slider still
+// works (moving it is heard again)
+void show_muted(bool muted)
+{
+    if (g.volume_slider == nullptr || muted == g.muted_shown) {
+        return;
+    }
+    g.muted_shown = muted;
+    // slider, track, card; the card's head holds the name and the value
+    lv_obj_t *card = lv_obj_get_parent(lv_obj_get_parent(g.volume_slider));
+    lv_obj_t *value = lv_obj_get_child(lv_obj_get_child(card, 0), 1);
+    if (muted) {
+        lv_label_set_text(value, LV_SYMBOL_MUTE "  Muted");
+        lv_obj_set_style_text_color(value, t::color(t::kAlert), 0);
+        lv_obj_set_style_bg_color(g.volume_slider, t::color(t::kTextMuted), LV_PART_INDICATOR);
+    } else {
+        lv_label_set_text_fmt(value, "%d %%", static_cast<int>(lv_slider_get_value(g.volume_slider)));
+        lv_obj_set_style_text_color(value, t::color(t::kTextValue), 0);
+        lv_obj_set_style_bg_color(g.volume_slider, t::color(t::kActive), LV_PART_INDICATOR);
+    }
+}
+
+// a volume set elsewhere (Music Assistant, the web UI) moves the slider, unless a finger is on it
+void follow_volume()
+{
+    if (g.volume_slider == nullptr || lv_tick_elaps(g.volume_checked) < kVolumeCheckMs ||
+        lv_obj_has_state(g.volume_slider, LV_STATE_PRESSED)) {
+        return;
+    }
+    g.volume_checked = lv_tick_get();
+    SoundSettings sound{};
+    be().sound_settings(sound);
+    if (lv_slider_get_value(g.volume_slider) != sound.volume) {
+        lv_slider_set_value(g.volume_slider, sound.volume, LV_ANIM_OFF);
+        if (!g.muted_shown) {
+            lv_obj_t *card = lv_obj_get_parent(lv_obj_get_parent(g.volume_slider));
+            lv_label_set_text_fmt(lv_obj_get_child(lv_obj_get_child(card, 0), 1), "%d %%", static_cast<int>(sound.volume));
+        }
+    }
+}
+
+// what belongs to Music Assistant: the chip with its group (or "ready" while nothing plays and it
+// could), its Switch group, a stream it cannot seek, its mute
+void show_music_assistant(const PlayerInfo &info)
+{
+    const bool plays = info.music_assistant == MusicAssistant::Plays;
+    const char *chip = plays                                                                  ? info.group
+                       : info.music_assistant == MusicAssistant::Ready && !loaded(info.state) ? "Music Assistant: ready"
+                                                                                               : "";
+    char text[96];
+    std::snprintf(text, sizeof(text), "%s", chip[0] != 0 ? chip : (plays ? "Music Assistant" : ""));
+    if (text[0] != 0) {
+        char with_icon[sizeof(text) + 8];
+        std::snprintf(with_icon, sizeof(with_icon), LV_SYMBOL_VOLUME_MAX " %s", text);
+        show_chip(with_icon);
+    } else {
+        show_chip("");
+    }
+    if (g.switch_button != nullptr) {
+        set_visible(g.switch_button, info.can_switch);
+    }
+    // the device's own files keep their slider as it was; Music Assistant's live streams cannot seek
+    const bool seek = !plays || info.can_seek;
+    if (seek) {
+        lv_obj_clear_state(g.slider, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(g.seek_card, LV_OPA_COVER, 0);
+    } else {
+        lv_obj_add_state(g.slider, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(g.seek_card, LV_OPA_40, 0);
+    }
+    show_muted(plays && info.muted);
+    follow_volume();
+}
+
 void on_seek(lv_event_t *event)
 {
-    if (g.info.duration_ms == 0 || !loaded(g.info.state)) {
+    if (g.info.duration_ms == 0 || !loaded(g.info.state) ||
+        (g.info.music_assistant == MusicAssistant::Plays && !g.info.can_seek)) {
         return;
     }
     const auto value = static_cast<uint64_t>(lv_slider_get_value(lv_event_get_target(event)));
@@ -208,6 +325,7 @@ void show_info(const PlayerInfo &info)
     if (g.shown && info.error_serial != g.error_serial) {
         show_message(info.error);
     }
+    show_music_assistant(info);
     g.error_serial = info.error_serial;
     if (!lv_obj_has_state(g.slider, LV_STATE_PRESSED)) {
         const uint32_t position = loaded(info.state) ? info.position_ms : 0;
@@ -345,6 +463,18 @@ void build_header(lv_obj_t *col)
     lv_obj_set_width(g.album, lv_pct(100));
     lv_label_set_long_mode(g.album, LV_LABEL_LONG_DOT);
     g.place = t::label(text, "", t::font_small(), t::kTextMuted);
+
+    // Music Assistant's group: a chip with a thin border, as wide as its text (show_chip())
+    g.chip = t::plain(text);
+    lv_obj_set_size(g.chip, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_border_width(g.chip, 1, 0);
+    lv_obj_set_style_border_color(g.chip, t::color(t::kBorder), 0);
+    lv_obj_set_style_radius(g.chip, t::radius(), 0);
+    lv_obj_set_style_pad_hor(g.chip, t::dim(6), 0);
+    lv_obj_set_style_pad_ver(g.chip, t::dim(3), 0);
+    g.chip_label = t::label(g.chip, "", t::font_small(), t::kTextLabel);
+    lv_label_set_long_mode(g.chip_label, LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(g.chip, LV_OBJ_FLAG_HIDDEN);
 }
 
 } // namespace
@@ -378,6 +508,7 @@ Built player_page(lv_obj_t *content)
     lv_obj_set_style_pad_top(card, t::dim(10), 0);
     lv_obj_set_style_pad_bottom(card, t::dim(6), 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    g.seek_card = card;
     g.time = t::label(card, "0:00", t::font_medium(), t::kText);
     lv_obj_t *track = t::plain(card);
     lv_obj_set_size(track, lv_pct(100), LV_SIZE_CONTENT);
@@ -413,10 +544,18 @@ Built player_page(lv_obj_t *content)
                                                     be().player_set_repeat(next);
                                                 }),
                                       0);
+#if CONFIG_HC_SENDSPIN
+    // the device to the next group of Music Assistant that plays (shown while Music Assistant takes it)
+    if (be().player_switch_group != nullptr) {
+        g.switch_button =
+            t::button(options, LV_SYMBOL_REFRESH "  Switch group", [](lv_event_t *) { be().player_switch_group(); });
+        lv_obj_add_flag(g.switch_button, LV_OBJ_FLAG_HIDDEN);
+    }
+#endif
     // what plays and its controls first, the spectrum after them
     lv_obj_move_to_index(g.spectrum, static_cast<int32_t>(lv_obj_get_index(options)));
     if (sound::available()) {
-        volume_card(col);
+        g.volume_slider = volume_card(col);
     }
 
     lv_obj_add_event_cb(

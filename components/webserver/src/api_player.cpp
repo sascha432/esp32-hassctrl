@@ -2,10 +2,12 @@
 //
 //   GET  /api/player        {"state", "position_ms", "duration_ms", "index", "count", "shuffle",
 //                            "repeat", "volume", "title", "artist", "album", "error",
-//                            "error_serial", "cover_serial", "next": [title, ...]}; next: up to 20
-//                            titles that come after the current one
-//   POST /api/player        any of action=toggle|next|previous|stop, seek=ms, shuffle=1|0,
-//                           repeat=off|all|one, volume=0..100; answers like GET
+//                            "error_serial", "cover_serial", "source", "group", "can_seek",
+//                            "can_switch", "muted", "next": [title, ...]}; next: up to 20
+//                            titles that come after the current one; source: device or
+//                            music_assistant (Sendspin), group its group
+//   POST /api/player        any of action=toggle|next|previous|stop|switch, seek=ms,
+//                           shuffle=1|0, repeat=off|all|one, volume=0..100; answers like GET
 //   GET  /api/player/cover  the cover of what plays as it is in the file (JPEG or PNG); 404
 //                           without one; sent on a task of its own (hc/webserver/async.hpp)
 //
@@ -47,6 +49,11 @@ void write_status(JsonWriter &json, const PlayerStatus &s, const memory::Vector<
         .string("error", s.error)
         .number("error_serial", s.error_serial)
         .number("cover_serial", s.cover_serial)
+        .string("source", s.source != nullptr ? s.source : "device")
+        .string("group", s.group)
+        .boolean("can_seek", s.can_seek)
+        .boolean("can_switch", s.can_switch)
+        .boolean("muted", s.muted)
         .begin_array("next");
     for (const memory::String &title : next) {
         json.string(nullptr, title.c_str(), title.size());
@@ -94,8 +101,10 @@ esp_err_t post_player(httpd_req_t *req)
             g_player->command(PlayerCommand::Previous);
         } else if (std::strcmp(value, "stop") == 0) {
             g_player->command(PlayerCommand::Stop);
+        } else if (std::strcmp(value, "switch") == 0) {
+            g_player->command(PlayerCommand::Switch);
         } else {
-            return send_error(req, "400 Bad Request", "action: toggle, next, previous or stop");
+            return send_error(req, "400 Bad Request", "action: toggle, next, previous, stop or switch");
         }
     }
     if (form_value(body, "seek", value, sizeof(value))) {

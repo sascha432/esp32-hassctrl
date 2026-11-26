@@ -33,7 +33,8 @@ reference, its code was not carried over.
   (section 5).
 
 Not planned: BLE provisioning, a dashboard in the web browser, a remote debug protocol, a
-`media_player` entity, battery operation (deep sleep; cancelled 2026-10-11).
+`media_player` entity of the device's own (Music Assistant's integration shows the Sendspin player
+as one, section 9.6), battery operation (deep sleep; cancelled 2026-10-11).
 
 ---
 
@@ -119,8 +120,8 @@ agents.
 | `main` | everything | no | `app_main`: start order, the function tables between the components, error policy at boot |
 
 The other components (`light_sensor`, `orientation`, `touch_input`, `frame_display`, `ota`,
-`audio`, `vibration`, `camera`, `relay`, `motion`, `logbuf`, `devconsole`, `uidebug`,
-`esp_driver_ppa`) are listed in section 9.4.
+`audio`, `player`, `sendspin`, `vibration`, `camera`, `relay`, `motion`, `logbuf`, `devconsole`,
+`uidebug`, `esp_driver_ppa`) are listed in section 9.4.
 
 Rules:
 
@@ -144,6 +145,7 @@ Two actors own all state. Everything between them is a message.
 | **hass task** | `hass` | the WebSocket client, request ids, subscriptions, reconnect and ping timers, history chunking |
 | WebSocket task | `esp_websocket_client` | socket I/O only; its event handler reassembles frames and forwards complete messages to the hass task |
 | media tasks | `hass` (`media.cpp`; HTTP and MJPEG in `media_http.cpp`, the decoders in `media_decode.cpp`) | camera fetch and JPEG decode, so an image never delays a state update; created with the first request, up to three on the P4, one on the ESP32 and the S3 |
+| sendspin task | `sendspin` | Music Assistant's player: sendspin-cpp's main loop (its callbacks, its storage), only while Sendspin is on; the library's own tasks (protocol, WebSocket server, the player's sync task, the artwork's decoder) send and decode (section 9.6, Sendspin) |
 
 ```
  touch -> [UI task] --intent--> PendingTracker --Backend::call_service--> queue --> [hass task] --> esp_websocket_client
@@ -800,7 +802,9 @@ different major version on the two chips is a mismatch.
   the last activity, and off at once when either changes. Holds (`network::hold_awake`): the
   screen is on (`main`'s backlight: off at 0, on with the first step of the fade up), an alarm,
   an announcement or music plays (`audio::set_busy`, not the touch sounds, not paused music), a
-  browser tab follows a page on the live socket (`live.cpp`; a hidden tab does not). Activity
+  browser tab follows a page on the live socket (`live.cpp`; a hidden tab does not), Sendspin
+  measures its clock against Music Assistant (`AwakeHold::Stream`, a burst of round trips every
+  9 s while connected; its end is no activity, the modem sleeps again right after it). Activity
   (`network::wake_activity`, an atomic time stamp, a message only while the modem sleeps): every
   byte a browser sends to the web server (`idle.cpp`'s receive), a `hassctrl_say` event before its
   download (`hass::set_sound_coming`), and the end of a hold. So the screen going off starts the
@@ -828,8 +832,8 @@ different major version on the two chips is a mismatch.
 
   | Kind of value | Written | Examples |
   | --- | --- | --- |
-  | changed by a live control or by using the device, in bursts | `platform::set_blob_later`: 10 s after the last change, at most 60 s after the first, and at a restart | `ui/display`, `ui/sounds`, `ui/vibrate`, `camera/picture`, `camview/*` |
-  | saved by an explicit action (OK, Save, Apply), or a secret | at once, with commit; a failure is reported | Wi-Fi networks, policy and hotspot, web UI login, Home Assistant address, token and certificate, camera stream login, fixed time zone and SNTP servers (`time/fixed`, `time/server1`, `time/server2`) |
+  | changed by a live control or by using the device, in bursts | `platform::set_blob_later`: 10 s after the last change, at most 60 s after the first, and at a restart | `ui/display`, `ui/sounds`, `ui/vibrate`, `camera/picture`, `camview/*`, `sendspin/settings`, `sendspin/output_delay`, `sendspin/last_played` |
+  | saved by an explicit action (OK, Save, Apply), or a secret | at once, with commit; a failure is reported | Wi-Fi networks, policy and hotspot, web UI login, Home Assistant address, token and certificate, camera stream login, fixed time zone and SNTP servers (`time/fixed`, `time/server1`, `time/server2`), Sendspin's identity and pairings (`sendspin/keypair`, `sendspin/pairing_psk`, `sendspin/rec_*`) |
   | has to survive a power loss right after it was set | at once | `ui/alarms` |
   | device state that changes rarely | at once, when it changed | `network/last_seen` (another access point or channel), `time/zone` (Home Assistant's), `ui/hint` (once) |
   | developer and calibration | at once | `console/*`, `logbuf/debug`, `light/*` |
@@ -916,7 +920,7 @@ different major version on the two chips is a mismatch.
 | --- | --- |
 | `platform` | boot log, both NVS partitions, LittleFS at `/fs`, the settings class for the settings NVS, the device name (`hassctrl-` and the last two MAC bytes), SNTP with two servers (the web UI's Time page, else pool.ntp.org and time.cloudflare.com; a change restarts SNTP) and the time zone (`time_sync.cpp`; the zone's name from Home Assistant unless a name or a POSIX rule is fixed on the Time page, its POSIX rule from the zone table of `core`); `restart()` for every restart of the firmware: `esp_restart()` with the RTC watchdog armed for 5 s, so a shutdown handler that waits cannot keep the board up |
 | `network` | station and AP state machine of sections 9.1 and 9.2, up to 5 stored networks, the hotspot password, scan results, stored in the settings NVS. One task owns the driver and the state; commands are queued, readers get copies (`status()`); a change listener exists but `main` passes none. Files: `network.cpp` (the state, the task, start), `station.cpp` (scan, connect, retry, roam), `commands.cpp` (the saved networks), `api.cpp` (the calls of other tasks), shared through `task.hpp`. The network choice is plain C++ (`selection.cpp`) for host tests. mDNS (`espressif/mdns`): the device answers as `<device name>.local` and announces `_http._tcp`, in both apps |
-| `webserver` | captive portal DNS and redirect, the status API and the built-in page, the setup pages for the phone path, login with the web UI username and password, Home Assistant URL and token, the time zone and SNTP servers (`api_time.cpp`, main firmware only: `Config::time`; the page API files of Home Assistant, dashboard, backup, camera, player and time are compiled only with `CONFIG_HC_WEB_FIRMWARE_ROUTES`, off in the recovery app), the backup export and import (one YAML file; the sections come from a table filled in `main`, each with write, check and apply, so the web server depends on none of their owners), logs. Serves the web files from LittleFS, with a recovery page compiled in that works without the file system ([ui/web/web-recovery.md](ui/web/web-recovery.md)). The dashboard API (`/api/dashboard`: read and write with the revision, YAML import and export) through the `dashboard` component. The Player page's API (`/api/player`, `api_player.cpp`) through `webserver::PlayerAccess`, filled in `main/ui_player.cpp`. Long responses (SD file download and upload, `files.zip`, the cover, the camera's MJPEG stream) run on a task of their own through `hc/webserver/async.hpp` (`httpd_req_async_handler_begin`, at most 3, priority below the server's; the stack in internal RAM where LittleFS is read, else PSRAM), so they do not hold the server's one task. The web app's pages follow their state on one WebSocket per tab, `/api/live` (`live.cpp`: the GET's answer pushed when it changes, a topic per GET registered by its route file; the login checked before the handshake and on every check; `{}` after 10 s without a frame, so the browser finds a dead socket; not in the recovery app, whose pages ask by GET, `"live": false` in `/api/status`). Sessions (`idle.cpp`, the server's `open_fn` and `close_fn`): every send and receive notes the time, a session silent for 30 s is closed (not the live socket, not a long response; TCP keep-alive finds a dead live socket). 12 sessions, the oldest closed when a 13th comes (LRU); that needs a free lwIP socket, so sessions, the server's 3 sockets, the captive DNS (open only while the hotspot is on) and the device's own clients stay within `CONFIG_LWIP_MAX_SOCKETS` (24, a `static_assert` in `webserver.cpp`). Console `sockets` lists them |
+| `webserver` | captive portal DNS and redirect, the status API and the built-in page, the setup pages for the phone path, login with the web UI username and password, Home Assistant URL and token, the time zone and SNTP servers (`api_time.cpp`, main firmware only: `Config::time`; the page API files of Home Assistant, dashboard, backup, camera, player and time are compiled only with `CONFIG_HC_WEB_FIRMWARE_ROUTES`, off in the recovery app), the backup export and import (one YAML file; the sections come from a table filled in `main`, each with write, check and apply, so the web server depends on none of their owners), logs. Serves the web files from LittleFS, with a recovery page compiled in that works without the file system ([ui/web/web-recovery.md](ui/web/web-recovery.md)). The dashboard API (`/api/dashboard`: read and write with the revision, YAML import and export) through the `dashboard` component. The Player page's API (`/api/player`, `api_player.cpp`) through `webserver::PlayerAccess`, filled in `main/ui_player.cpp`. Long responses (SD file download and upload, `files.zip`, the cover, the camera's MJPEG stream) run on a task of their own through `hc/webserver/async.hpp` (`httpd_req_async_handler_begin`, at most 3, priority below the server's; the stack in internal RAM where LittleFS is read, else PSRAM), so they do not hold the server's one task. The web app's pages follow their state on one WebSocket per tab, `/api/live` (`live.cpp`: the GET's answer pushed when it changes, a topic per GET registered by its route file; the login checked before the handshake and on every check; `{}` after 10 s without a frame, so the browser finds a dead socket; not in the recovery app, whose pages ask by GET, `"live": false` in `/api/status`). Sessions (`idle.cpp`, the server's `open_fn` and `close_fn`): every send and receive notes the time, a session silent for 30 s is closed (not the live socket, not a long response; TCP keep-alive finds a dead live socket). 12 sessions, the oldest closed when a 13th comes (LRU); that needs a free lwIP socket, so sessions, the server's 3 sockets, the captive DNS (open only while the hotspot is on), the device's own clients and Sendspin's server (6 sockets) stay within `CONFIG_LWIP_MAX_SOCKETS` (24, 30 on the S3 and P4 with Sendspin; a `static_assert` in `webserver.cpp`). Console `sockets` lists them. Music Assistant's card of the Player page: `/api/sendspin` (`api_sendspin.cpp`, `webserver::SendspinAccess`) |
 | `ui` | plain LVGL, no ESP-IDF drivers. Settings (quick settings, Wi-Fi, hotspot, Home Assistant, display, sound, camera, alarm, system), the pull-down zone and the alert strip on `lv_layer_top`, the dashboard with its tiles, panels and edit mode. Everything it needs from the firmware comes through `hc::ui::Backend`, a table of functions that `main/ui_backend.cpp` fills from `network`, `board`, `platform` and `webserver`. The first setup is a sequence of the same pages |
 | `light_sensor` | ambient light for the automatic brightness of `ui`, optional per device: a BH1750 on the board's I2C bus (looked for at 0x23 and 0x5C), averaged over a second, or an LDR on an ADC pin (`ldr.hpp`, the WT32-SC01's variant) |
 | `hass` | the Home Assistant connection of section 6: URL and token in the settings NVS, one WebSocket (`espressif/esp_websocket_client`, TLS with the CA bundle), authentication, the API's ping every 25 s, 70 s silence timeout, reconnect 2 s doubling to 30 s, a rejected token is not retried. One task owns the client; the client's event handler only puts messages together (PSRAM, 32 KB, up to 256 KB for a large one) and queues them. The web server and the UI get its status through function tables filled in `main` (`webserver::HassAccess`, `ui::Backend::hass_info`), so the recovery app links neither it nor cJSON. The stored URL, token and certificate, their checks and the token test are in `config.cpp` (runs in the caller's task); the session stays in one file, `hass.cpp`, because pages, history, forecast, queries and the media library share its state and task; the music's download is `media_audio.cpp`. URL parsing (`url.cpp`) is plain C++ for host tests |
@@ -924,6 +928,7 @@ different major version on the two chips is a mismatch.
 | `devconsole` | serial command line for development (`CONFIG_HC_DEV_CONSOLE`): Wi-Fi networks, hotspot, file system, restart, factory reset, and the board, Home Assistant and UI commands of the bring-up and of debugging (`help` lists them) |
 | `audio` | I2S output to the board's amplifier, the volume, the touch sounds, MP3 files, the alarm sound and the music of the player with its spectrum and tags (section 9.6, `CONFIG_HC_AUDIO`) |
 | `player` | the media player's queue, independent of the screen: SD files, playlists and the media library, next, previous, shuffle, repeat (section 9.6, `CONFIG_HC_UI_PLAYER`) |
+| `sendspin` | Music Assistant's player over Sendspin with the library sendspin-cpp: pairing, the stream played through `audio::sync_*`, what plays, the controls, the mDNS service (section 9.6, Sendspin, `CONFIG_HC_SENDSPIN`) |
 | `vibration` | a vibration motor on a GPIO: a pulse when a finger touches a tap target, a pattern while the alarm rings (section 9.7, `CONFIG_HC_VIBRATION`) |
 | `sdcard` | the microSD card: FAT at `/sd` on SDMMC slot 0, mounted at boot, format, list, delete, rename/move, a download from a URL onto it, WAV files, console `sd` (section 9.3, `CONFIG_HC_SDCARD`). `sdcard::Use` marks a file kept open by another task (the web server's download and upload): format refuses while one is held |
 | `camera` | the MIPI-CSI camera of the JC4880P443C: capture, its settings, the web stream (section 9.8, `CONFIG_HC_BOARD_HAS_CAMERA`) |
@@ -1199,7 +1204,8 @@ NS4168 amplifier (I2S in, no setup), the JC4880P443C an ES8311 codec with an amp
   `language` and the engine's `options` map optional, e.g. Google Translate's `tld`; none of
   Google's sets the speed), or a `url` of an MP3; `device` (the host name, or a list of them) picks
   the devices, without it every one plays (`hass_protocol::decode_say`, host tested). Chosen over
-  a `media_player` entity (it would need a DLNA renderer or an integration of its own; not planned) and over
+  a `media_player` entity of the device's own (it would need a DLNA renderer or an integration of its own;
+  music from Music Assistant comes over Sendspin, below) and over
   a web API on the device (Home Assistant would need its login); the event reuses the
   connection and the token. `docs/dashboard-sample/hass.yaml` shows the Home Assistant side,
   `docs/home-assistant/say.md` is the guide.
@@ -1219,6 +1225,85 @@ NS4168 amplifier (I2S in, no setup), the JC4880P443C an ES8311 codec with an amp
     sounds are dropped while it plays, music waits and goes on after it; it plays at the volume
     (0: silent).
   * Console: `sound say <tts entity> <text>` and `sound url <url>` do what the event does.
+
+**Sendspin** (`CONFIG_HC_SENDSPIN`, menu "hassctrl Sendspin", on by default with
+`HC_UI_PLAYER`: the JC3248W535 and the JC4880P443C; off at runtime until switched on): the device is
+a player of Music Assistant, in step with its other speakers, with what plays and its controls.
+Guide: [home-assistant/music-assistant.md](home-assistant/music-assistant.md).
+
+* **Library**: `sendspin/sendspin-cpp` 0.10 of the Open Home Foundation (Apache-2.0) from the
+  component registry, fetched for the main firmware of the S3 and P4 only (its rules in
+  `components/sendspin/idf_component.yml`: its Kconfig selects `HTTPD_WS_SUPPORT`, which the
+  recovery app keeps off for its size). It speaks Sendspin 1.0.0-rc1: Music Assistant connects to
+  the device's own WebSocket server (port 8928, path `/sendspin`, a second `esp_http_server`),
+  every connection encrypted (Noise KKpsk2), pairing, the clock against the server's (a burst of
+  round trips every 9 s through a Kalman filter), FLAC and PCM decoded, and the audio kept in step
+  (a frame dropped or added per chunk, a hard sync for a large error). Roles: player, controller,
+  metadata, artwork; no Opus, colors, visualizer or microphone source (`sdkconfig.main.esp32s3`,
+  `.esp32p4`). Music Assistant 2.10.8 (aiosendspin 10.2.1) pairs and plays with it (2026-11-25).
+  The library's warning about a missing `ws_pre_handshake_cb` initializer is switched off for its
+  target (`components/sendspin/CMakeLists.txt`; our live socket turns that field on).
+* **Component** `sendspin` (`hc::sendspin`): the client and its listener, the storage, the mDNS
+  service `_sendspin._tcp` (port 8928, TXT `path=/sendspin`, `name=<device name>`, added to the
+  responder of `network` while Sendspin is on), and a task that runs the library's main loop every
+  10 ms (its callbacks, its storage; 5.25 KB of internal stack: the pairing records are written to
+  NVS there; measured 4.2 KB at most with a new identity, pairing and playing). The task exists only
+  while Sendspin is on. Commands from the screen, the web and the console reach it through a
+  queue, `status()` is a copy under a mutex. The library's tasks have their stacks in PSRAM.
+* **Format**: FLAC, else PCM; mono (one speaker), 16 bit, 48 or 44.1 kHz; Music Assistant
+  converts to it. Another format the library hands out is mixed to mono 16 bit.
+* **Audio** (`audio::sync_*`, `CONFIG_HC_AUDIO_SYNC`, selected by `HC_SENDSPIN`): the library's
+  sync task writes the decoded PCM into a queue of 4096 frames (85 ms at 48 kHz, a FreeRTOS stream
+  buffer in PSRAM, which has to hold an even number of bytes: a full one takes what fits of a
+  write, an odd byte would shift every sample after it); the audio task plays it as the music, with the volume, the spectrum and the
+  Wi-Fi hold, and silence where the queue is empty, so the DMA never runs dry and the timing stays
+  known. For every DMA buffer it tells the library when its frames will have left the DMA: a write
+  that waited got the buffer the DMA had just sent (the time of the I2S `on_sent` interrupt), which
+  plays one ring of 8 buffers later (`dma_timing.hpp`, host test `dma_*`). The lead the server
+  gives (`required_lead_time_ms`) covers the library's own plus the queue and the DMA (256 ms).
+  The delay of the amplifier or the DAC after the DMA is not added (not measured).
+* **Rules**: the last one to start music wins. A stream from Music Assistant replaces the player's
+  file (`main`: `player::stop()`); the player's next file replaces the stream, and the device
+  leaves its group (`audio::SyncReplaced`, `client.leave()`; the group plays on elsewhere). The
+  player's pause, seek and stop leave the stream alone (its server controls it). An alarm or a
+  sound of Home Assistant plays over the stream: the stream's frames of that time are dropped and
+  reported as played, so the device comes back in step (2026-11-25: a sentence at 24 kHz over the
+  stream at 48 kHz, no loss of sync). Volume 0 does not stop the stream. An update makes the
+  device leave its group.
+* **Volume**: one volume. Music Assistant's sets the device's (`ui_sound::follow_volume`, stored
+  like a change on the Sound page), the device's (screen, web) goes to Music Assistant and ends its
+  mute. Mute is Music Assistant's: the stream's samples at 0, the Player page says Muted. The
+  device keeps its square volume curve (Sendspin recommends (v/100)^1.5).
+* **Pairing**: Music Assistant asks for the 6-digit code the device shows (the dynamic code,
+  `on_pairing_code`): in the alert strip on the dashboard (it wakes the screen) and on the Sound
+  page in Settings, never on the web. Allow unpaired lets any Music Assistant play without one. A
+  server that connects unpaired while that is off may only pair: state NotPaired, Music Assistant
+  says "pairing required". Forget pairings erases the records and makes the client anew (the
+  library reads them at its start); the identity stays, so Music Assistant knows the device.
+* **Storage** (NVS namespace `sendspin`): the library's keys through its
+  `SendspinPersistenceProvider`; the keypair, the pairing PSK and the records are written and
+  committed at once (secrets), the output delay and the last server through `set_blob_later`
+  (section 9.3). `settings` `{enabled, unpaired}`, delayed too, both off by default. Backup
+  section `sendspin:` (enabled, allow_unpaired); the pairings are never exported.
+* **What it costs** (JC3248W535, 2026-11-25): about 300 KB of flash (the library 205 KB, libsodium
+  34, micro-flac 23, noise-c 11, the WebSocket client 8, this component 14). Off: no task; 66 KB
+  internal free with Home Assistant connected, 69 KB before the change on another boot (about
+  1.5 KB of it is the library's static data). On: 49 KB internal free (17 KB less: the task's
+  stack and the library's many small objects, which the S3 keeps internal below 512 bytes,
+  `SPIRAM_MALLOC_ALWAYSINTERNAL`), the same while it plays; 1.5 MB of PSRAM (the ring for 1 MB of
+  encoded audio, the cover's buffer). JC4880P443C: 21 KB internal (211 of 232 KB free) and the
+  same PSRAM while on, both given back when it goes off. Six more sockets: `CONFIG_LWIP_MAX_SOCKETS` 30 on the S3 and
+  the P4.
+* **Screens**: the Player page shows Music Assistant's track while its stream plays here, or while
+  Music Assistant has a track for the device and the device's own player has nothing loaded
+  (`ui_player::from_sendspin`): its cover (a 256x256 JPEG, decoded like a tag's), the group as a
+  chip, Switch group (Sendspin's `switch`: the next group that plays, then the device's own), the
+  controls go to Music Assistant, a live stream greys the position out. "Music Assistant: ready"
+  while nothing plays and Music Assistant could. Sound page: the section Music Assistant. Web:
+  `/api/sendspin` and the Player page's card.
+* **Console**: `sendspin [status|on|off|unpaired on|off|forget|leave|play|pause|stop|next|prev|
+  switch|seek <s>|shuffle on|off|repeat off|all|one]`; status prints the clock filter's error,
+  the frames played, the queue and the task's stack.
 
 **Microphone** (`CONFIG_HC_MIC`, menu "hassctrl audio", on by default where the board selects
 `HC_BOARD_HAS_MIC`; the JC4880P443C): the ES8311's ADC with the analog MEMS microphone

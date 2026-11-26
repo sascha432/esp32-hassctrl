@@ -28,6 +28,9 @@
 #if CONFIG_HC_UI_PLAYER
 #include "hc/player/player.hpp"
 #endif
+#if CONFIG_HC_SENDSPIN
+#include "hc/sendspin/sendspin.hpp"
+#endif
 #include "hc/board/board.hpp"
 #include "hc/dashboard/dashboard.hpp"
 #include "hc/hass/hass.hpp"
@@ -110,8 +113,9 @@ void print_status()
         std::printf("modem:   sleeps\n");
     } else if (s.awake_holds != 0) {
         const auto held = [&s](net::AwakeHold hold) { return (s.awake_holds & static_cast<uint8_t>(hold)) != 0; };
-        std::printf("modem:   awake, held by%s%s%s\n", held(net::AwakeHold::Screen) ? " screen" : "",
-                    held(net::AwakeHold::Sound) ? " sound" : "", held(net::AwakeHold::Web) ? " web" : "");
+        std::printf("modem:   awake, held by%s%s%s%s\n", held(net::AwakeHold::Screen) ? " screen" : "",
+                    held(net::AwakeHold::Sound) ? " sound" : "", held(net::AwakeHold::Web) ? " web" : "",
+                    held(net::AwakeHold::Stream) ? " sendspin" : "");
     } else {
         std::printf("modem:   awake, sleeps in %lu s\n", static_cast<unsigned long>(s.modem_sleep_in_s));
     }
@@ -1168,6 +1172,146 @@ int cmd_player(int argc, char **argv)
 }
 #endif
 
+#if CONFIG_HC_SENDSPIN
+const char *sendspin_state_name(hc::sendspin::State state)
+{
+    switch (state) {
+    case hc::sendspin::State::Off:
+        return "off";
+    case hc::sendspin::State::Waiting:
+        return "waiting for Music Assistant";
+    case hc::sendspin::State::Pairing:
+        return "pairing";
+    case hc::sendspin::State::NotPaired:
+        return "connected, not paired (Music Assistant has to pair)";
+    case hc::sendspin::State::Connected:
+        return "connected";
+    }
+    return "?";
+}
+
+void print_sendspin()
+{
+    namespace ss = hc::sendspin;
+    const ss::Status s = ss::status();
+    std::printf("state:    %s%s%s%s\n", sendspin_state_name(s.state), s.paired ? ", paired" : "",
+                s.pairing_code[0] != 0 ? ", code " : "", s.pairing_code);
+    std::printf("settings: %s, unpaired %s\n", s.settings.enabled ? "on" : "off", s.settings.unpaired ? "allowed" : "not allowed");
+    if (s.state == ss::State::Off) {
+        return;
+    }
+    std::printf("server:   %s\n", s.server[0] != 0 ? s.server : "-");
+    std::printf("group:    %s, %s\n", s.group[0] != 0 ? s.group : "-", s.group_playing ? "playing" : "stopped");
+    if (s.codec[0] != 0) {
+        std::printf("stream:   %s %lu Hz, %u ch, %u bit%s\n", s.codec, static_cast<unsigned long>(s.rate),
+                    static_cast<unsigned>(s.channels), static_cast<unsigned>(s.bits), s.streaming ? ", plays here" : "");
+    } else {
+        std::printf("stream:   none%s\n", s.streaming ? ", plays here" : "");
+    }
+    std::printf("track:    '%s', '%s', '%s', %lu.%lu / %lu.%lu s%s\n", s.title, s.artist, s.album,
+                static_cast<unsigned long>(s.position_ms / 1000), static_cast<unsigned long>(s.position_ms % 1000 / 100),
+                static_cast<unsigned long>(s.duration_ms / 1000), static_cast<unsigned long>(s.duration_ms % 1000 / 100),
+                s.paused ? ", paused" : "");
+    static constexpr const char *kCommands[] = {"play",     "pause",      "stop",       "next",       "previous", "seek",
+                                                "shuffle", "unshuffle", "repeat_off", "repeat_one", "repeat_all", "switch"};
+    std::printf("controls:");
+    for (size_t i = 0; i < std::size(kCommands); i++) {
+        if ((s.commands & (1u << i)) != 0) {
+            std::printf(" %s", kCommands[i]);
+        }
+    }
+    std::printf("; shuffle %s, repeat %s, seek to %lu s\n", s.shuffle ? "on" : "off",
+                s.repeat == ss::Repeat::All ? "all" : s.repeat == ss::Repeat::One ? "one" : "off",
+                static_cast<unsigned long>(s.seek_max_ms / 1000));
+    std::printf("volume:   %u%s, delay %u ms\n", static_cast<unsigned>(s.volume), s.muted ? ", muted" : "",
+                static_cast<unsigned>(s.delay_ms));
+    if (s.clock_synced) {
+        std::printf("clock:    error %.0f us\n", static_cast<double>(s.clock_error_us));
+    } else {
+        std::printf("clock:    not synced yet\n");
+    }
+    uint32_t serial = 0;
+    const hc::formats::Cover cover = ss::cover(serial);
+    if (cover.data) {
+        std::printf("cover:    %s, %u bytes\n", cover.mime.c_str(), static_cast<unsigned>(cover.size));
+    }
+    const hc::audio::MediaDebug debug = hc::audio::media_debug();
+    std::printf("audio:    %lu frames played, %u queued, channel %lu Hz, %lu underruns since start\n",
+                static_cast<unsigned long>(s.played_frames), static_cast<unsigned>(s.queued_frames),
+                static_cast<unsigned long>(debug.rate), static_cast<unsigned long>(debug.underruns));
+    std::printf("task:     %u bytes of stack never used\n", static_cast<unsigned>(s.stack_unused));
+}
+
+// Music Assistant's player: what it does, switched on and off, its controls
+int cmd_sendspin(int argc, char **argv)
+{
+    namespace ss = hc::sendspin;
+    if (argc == 1 || (argc == 2 && std::strcmp(argv[1], "status") == 0)) {
+        print_sendspin();
+        return 0;
+    }
+    if (argc == 2 && (std::strcmp(argv[1], "on") == 0 || std::strcmp(argv[1], "off") == 0)) {
+        ss::Settings settings = ss::settings();
+        settings.enabled = std::strcmp(argv[1], "on") == 0;
+        ss::set_settings(settings);
+        return 0;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "unpaired") == 0) {
+        ss::Settings settings = ss::settings();
+        settings.unpaired = std::strcmp(argv[2], "on") == 0;
+        ss::set_settings(settings);
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "forget") == 0) {
+        ss::forget_pairings();
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "leave") == 0) {
+        ss::leave();
+        return 0;
+    }
+    struct Named {
+        const char *name;
+        ss::Command command;
+    };
+    static constexpr Named kNamed[] = {{"play", ss::Command::Play},     {"pause", ss::Command::Pause},
+                                       {"stop", ss::Command::Stop},     {"next", ss::Command::Next},
+                                       {"prev", ss::Command::Previous}, {"switch", ss::Command::Switch}};
+    if (argc == 2) {
+        for (const Named &named : kNamed) {
+            if (std::strcmp(argv[1], named.name) == 0) {
+                if (!ss::command(named.command)) {
+                    std::printf("the server does not take it now\n");
+                    return 1;
+                }
+                return 0;
+            }
+        }
+    }
+    bool sent = false;
+    bool known = true;
+    if (argc == 3 && std::strcmp(argv[1], "seek") == 0) {
+        sent = ss::command(ss::Command::Seek, static_cast<uint32_t>(std::strtoul(argv[2], nullptr, 10) * 1000));
+    } else if (argc == 3 && std::strcmp(argv[1], "shuffle") == 0) {
+        sent = ss::command(std::strcmp(argv[2], "on") == 0 ? ss::Command::Shuffle : ss::Command::Unshuffle);
+    } else if (argc == 3 && std::strcmp(argv[1], "repeat") == 0) {
+        sent = ss::command(std::strcmp(argv[2], "all") == 0   ? ss::Command::RepeatAll
+                           : std::strcmp(argv[2], "one") == 0 ? ss::Command::RepeatOne
+                                                              : ss::Command::RepeatOff);
+    } else {
+        known = false;
+    }
+    if (known) {
+        if (!sent) {
+            std::printf("the server does not take it now\n");
+        }
+        return sent ? 0 : 1;
+    }
+    return usage("sendspin [status|on|off|unpaired on|off|forget|leave|play|pause|stop|next|prev|switch|seek <s>|"
+                 "shuffle on|off|repeat off|all|one]");
+}
+#endif
+
 #if CONFIG_HC_MIC
 // The microphone without the screen: its level for a few seconds, a gain or the ALC for tuning the
 // constants of es8311.cpp (the stored setting comes back with the next change in Settings, Sound)
@@ -1615,6 +1759,11 @@ void register_commands()
     add("player", "media player: what plays, play a file or folder of the card or of the media library, control it",
         "[status|play <what>|folder <what>|pause|next|prev|stop|seek <s>|shuffle on|off|repeat off|all|one]",
         cmd_player);
+#endif
+#if CONFIG_HC_SENDSPIN
+    add("sendspin", "Music Assistant's player: its state, on or off, pairing, its controls",
+        "[status|on|off|unpaired on|off|forget|leave|play|pause|stop|next|prev|switch|seek <s>|shuffle on|off|repeat off|all|one]",
+        cmd_sendspin);
 #endif
 #if CONFIG_HC_MIC
     add("mic", "microphone: its level for some seconds, a test recording, a gain or the ALC",

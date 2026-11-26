@@ -695,6 +695,12 @@ const hc::ui::Backend g_backend{
     .player_cover = ui_player::cover,
     .media_browse = ui_player::browse,
 #endif
+#if CONFIG_HC_SENDSPIN
+    .sendspin_info = ui_player::sendspin_status,
+    .set_sendspin = ui_player::set_sendspin,
+    .sendspin_forget = ui_player::sendspin_forget,
+    .player_switch_group = ui_player::switch_group,
+#endif
     .device_info = device_info,
     .time_text = time_text,
     .clock = clock_now,

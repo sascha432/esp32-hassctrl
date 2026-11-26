@@ -7,6 +7,15 @@ gone under Removed. Updated in the same commit as the change ([CLAUDE.md](../CLA
 
 ## Unreleased (0.1.0)
 
+### 2026-11-25
+
+Added
+
+* Sendspin player for Music Assistant (JC3248W535, JC4880P443C; Settings, Sound or the web Player
+  page, off by default): music in step with Music Assistant's other speakers, its track, cover and
+  group on the Player page, its controls and Switch group, pairing with a code shown on the screen.
+  Console `sendspin`, `/api/sendspin`, backup section `sendspin`.
+
 ### 2026-11-10
 
 Fixed

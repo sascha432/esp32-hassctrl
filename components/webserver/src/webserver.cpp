@@ -44,6 +44,7 @@ const char *g_device_name = "";
 const HassAccess *g_hass = nullptr;
 const CameraAccess *g_camera = nullptr;
 const PlayerAccess *g_player = nullptr;
+const SendspinAccess *g_sendspin = nullptr;
 uint32_t g_hotspot_ip = 0; // network byte order
 char g_hotspot_host[16] = {};
 char g_local_host[40] = {};
@@ -277,6 +278,7 @@ void write_status(JsonWriter &json)
         .end_object()
         .boolean("camera", g_camera != nullptr)
         .boolean("player", g_player != nullptr)
+        .boolean("sendspin", g_sendspin != nullptr)
         // the web app's live socket (not in the recovery app)
         .boolean("live", kLiveSocket);
 #if CONFIG_HC_SDCARD
@@ -370,6 +372,7 @@ esp_err_t start(const Config &config)
     g_hass = config.hass;
     g_camera = config.camera;
     g_player = config.player;
+    g_sendspin = config.sendspin;
     ESP_RETURN_ON_ERROR(detail::auth::init(), kTag, "login");
     std::snprintf(g_local_host, sizeof(g_local_host), "%s.local", config.device_name);
     prepare_portal();
@@ -386,10 +389,16 @@ esp_err_t start(const Config &config)
     // the sockets of the device's clients took the rest, no browser got in until Wi-Fi dropped).
     // Sessions + 3 of the server (listen, control, message) + the captive DNS + the clients of the
     // device (Home Assistant, up to 3 media workers, music, a spoken message, an update or SD
-    // download) must stay within CONFIG_LWIP_MAX_SOCKETS.
+    // download) + Sendspin's server (its connections and its own 3; hc::sendspin::kSockets, a
+    // component the web server does not know) must stay within CONFIG_LWIP_MAX_SOCKETS.
     constexpr int kSessions = 12;
     constexpr int kClients = 7;
-    static_assert(kSessions + 3 + 1 + kClients <= CONFIG_LWIP_MAX_SOCKETS, "lwIP sockets for the web server");
+#if CONFIG_HC_SENDSPIN
+    constexpr int kSendspin = 3 + 3;
+#else
+    constexpr int kSendspin = 0;
+#endif
+    static_assert(kSessions + 3 + 1 + kClients + kSendspin <= CONFIG_LWIP_MAX_SOCKETS, "lwIP sockets for the web server");
     server_config.max_open_sockets = kSessions;
     server_config.lru_purge_enable = true;
     // a session silent for 30 s is closed (idle.cpp)
@@ -432,6 +441,7 @@ esp_err_t start(const Config &config)
     detail::register_backup_routes(server, config.backup, config.device_name);
     detail::register_camera_routes(server, config.camera);
     detail::register_player_routes(server, config.player);
+    detail::register_sendspin_routes(server, config.sendspin);
     detail::register_time_routes(server, config.time);
 #endif
 #if CONFIG_HC_SDCARD

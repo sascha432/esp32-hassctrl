@@ -965,6 +965,19 @@ struct FakePlayer {
 };
 FakePlayer g_player;
 
+#if CONFIG_HC_SENDSPIN
+// Music Assistant's player: its state, and whether the Player page shows its track (in g_player)
+struct FakeMusicAssistant {
+    hc::ui::SendspinInfo info{};
+    bool plays = false;
+    bool muted = false;
+    size_t group = 0;
+};
+FakeMusicAssistant g_ma;
+constexpr const char *kMaServer = "Music Assistant (home)";
+constexpr const char *kMaGroups[] = {"Living room + Kitchen", "Kitchen", "Whole house"};
+#endif
+
 void player_start(size_t index)
 {
     g_player.index = index;
@@ -1234,6 +1247,18 @@ void player_info(hc::ui::PlayerInfo &out)
     }
     const bool loaded = out.state != PlayerState::Idle && out.state != PlayerState::Failed;
     out.cover_serial = loaded ? g_player.cover_serial : 0;
+    out.can_seek = out.duration_ms > 0;
+#if CONFIG_HC_SENDSPIN
+    const bool connected = g_ma.info.state == hc::ui::SendspinState::Connected;
+    out.music_assistant = g_ma.plays  ? hc::ui::MusicAssistant::Plays
+                          : connected ? hc::ui::MusicAssistant::Ready
+                                      : hc::ui::MusicAssistant::None;
+    out.can_switch = connected;
+    if (g_ma.plays) {
+        std::snprintf(out.group, sizeof(out.group), "%s", g_ma.info.group);
+        out.muted = g_ma.muted;
+    }
+#endif
 }
 
 // a cover for the media library's tracks: a gradient with a ring, its hue from the album
@@ -1398,6 +1423,27 @@ const hc::ui::Backend kBackend{
     .player_cover = player_cover,
     .media_browse = browse_media,
 #endif
+#if CONFIG_HC_SENDSPIN
+    .sendspin_info = [](hc::ui::SendspinInfo &out) { out = g_ma.info; },
+    .set_sendspin =
+        [](bool enabled, bool unpaired) {
+            g_ma.info.enabled = enabled;
+            g_ma.info.unpaired = unpaired;
+            if (!enabled) {
+                set_music_assistant(hc::sample::MusicAssistantSample::Off);
+            } else if (g_ma.info.state == hc::ui::SendspinState::Off) {
+                set_music_assistant(hc::sample::MusicAssistantSample::Waiting);
+            }
+            print(enabled ? "Sendspin on" : "Sendspin off", unpaired ? "unpaired allowed" : "pairing needed");
+        },
+    .sendspin_forget = [] { print("Music Assistant's pairings forgotten"); },
+    .player_switch_group =
+        [] {
+            g_ma.group = (g_ma.group + 1) % std::size(kMaGroups);
+            std::snprintf(g_ma.info.group, sizeof(g_ma.info.group), "%s", kMaGroups[g_ma.group]);
+            print("switched to the group", g_ma.info.group);
+        },
+#endif
     .device_info = device_info,
     .time_text = time_text,
     .clock = clock_now,
@@ -1488,6 +1534,48 @@ uint8_t backlight_percent()
 {
     return g_backlight;
 }
+
+#if CONFIG_HC_SENDSPIN
+void set_music_assistant(MusicAssistantSample sample)
+{
+    using hc::ui::SendspinState;
+    g_ma = {};
+    hc::ui::SendspinInfo &info = g_ma.info;
+    info.enabled = sample != MusicAssistantSample::Off;
+    switch (sample) {
+    case MusicAssistantSample::Off:
+        info.state = SendspinState::Off;
+        break;
+    case MusicAssistantSample::Waiting:
+        info.state = SendspinState::Waiting;
+        break;
+    case MusicAssistantSample::Pairing:
+        info.state = SendspinState::Pairing;
+        std::snprintf(info.server, sizeof(info.server), "%s", kMaServer);
+        std::snprintf(info.pairing_code, sizeof(info.pairing_code), "482 913");
+        break;
+    case MusicAssistantSample::NotPaired:
+        info.state = SendspinState::NotPaired;
+        std::snprintf(info.server, sizeof(info.server), "%s", kMaServer);
+        break;
+    case MusicAssistantSample::Connected:
+    case MusicAssistantSample::Plays:
+    case MusicAssistantSample::PlaysMuted:
+        info.state = SendspinState::Connected;
+        std::snprintf(info.server, sizeof(info.server), "%s", kMaServer);
+        std::snprintf(info.group, sizeof(info.group), "%s", kMaGroups[0]);
+        info.delay_ms = 40;
+        break;
+    }
+    if (sample == MusicAssistantSample::Plays || sample == MusicAssistantSample::PlaysMuted) {
+        g_ma.plays = true;
+        g_ma.muted = sample == MusicAssistantSample::PlaysMuted;
+        g_player.queue = {{"Northern Lights", "Aurora Fields", "Long Way Home", 252000}};
+        player_start(0);
+        g_player.position_ms = 83000;
+    }
+}
+#endif
 
 const hc::ui::Backend &backend()
 {

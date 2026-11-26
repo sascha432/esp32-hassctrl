@@ -38,6 +38,14 @@ menu "hassctrl audio"
             cover from the files' tags; pause, seek and a spectrum analyser. Without it the file
             manager only lists, renames and deletes.
 
+    config HC_AUDIO_SYNC
+        bool
+        depends on HC_UI_PLAYER
+        help
+            A stream another component keeps in step with a clock (Sendspin, components/
+            sendspin, selects it): PCM it writes, played as the music, with the time each chunk
+            leaves the DMA reported back. No prompt: on with the component that needs it.
+
     config HC_AUDIO_ALARM
         bool "Alarm clock"
         depends on HC_AUDIO

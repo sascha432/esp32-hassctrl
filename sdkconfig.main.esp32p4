@@ -3,3 +3,16 @@
 # The mDNS task's 4 KB stack in PSRAM: it answers a query now and then and never writes the flash,
 # so it can run with the stack outside the internal RAM (docs/architecture.md section 11).
 CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
+
+# Sendspin (components/sendspin, docs/architecture.md section 9.6): the library's roles the player
+# uses, the player, controller, metadata and artwork. No Opus (FLAC and PCM are what every server
+# offers; Opus costs flash and CPU), no colors, visualizer or microphone source (not used).
+# CONFIG_SENDSPIN_ENABLE_OPUS is not set
+# CONFIG_SENDSPIN_ENABLE_COLOR is not set
+# CONFIG_SENDSPIN_ENABLE_VISUALIZER is not set
+# CONFIG_SENDSPIN_ENABLE_SOURCE is not set
+
+# Sockets: sdkconfig.defaults' budget plus Sendspin's server (hc::sendspin::kSockets: 3 connections
+# and the 3 every esp_http_server takes; components/webserver/src/webserver.cpp checks the sum).
+CONFIG_LWIP_MAX_SOCKETS=30
+CONFIG_LWIP_MAX_ACTIVE_TCP=30

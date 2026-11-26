@@ -7,6 +7,7 @@
 // its sound. Wiring only, like the rest of main.
 
 #include <cstddef>
+#include <cstdint>
 
 #include "hc/ui/backend.hpp"
 #include "sdkconfig.h"
@@ -47,6 +48,12 @@ void apply_stored_volume();
 #if CONFIG_HC_MIC
 // The stored gain to the microphone, after hc::audio::start().
 void apply_stored_mic();
+#endif
+
+#if CONFIG_HC_SENDSPIN
+// Music Assistant set the volume (components/sendspin): the device's volume follows and is stored
+// like one set on the device, without telling Music Assistant back.
+void follow_volume(uint8_t volume);
 #endif
 
 } // namespace ui_sound

@@ -1289,10 +1289,11 @@ Your report of the second version (2026-10-09):
       2026-10-14).
 - [x] No WAV support (decided 2026-10-17): a WAV is refused with a log line (HA converts with
       `preferred_format`, so it should not come).
-- [x] No `media_player` entity (DLNA renderer, `tts.speak`, Music Assistant): not planned
+- [x] No `media_player` entity of the panel's own (DLNA renderer, `tts.speak`): not planned
       (decided 2026-10-17); `hassctrl_say` stays the way to play sounds. Still so with the media
-      player of 2026-10-23: the panel browses Home Assistant's media library itself, Home
-      Assistant does not control it.
+      player of 2026-10-23: the panel browses Home Assistant's media library itself. Changed
+      2026-11-25 for Music Assistant: the panel is a Sendspin player (section "Sendspin"), which
+      Music Assistant's integration shows in Home Assistant as a media player.
 
 ## Media player (2026-10-23)
 
@@ -1796,6 +1797,76 @@ More's sheet; docs/ui/web/web-design.md section 3.
       app (Wi-Fi, Hotspot, Status, Logs, System; tabs Status, Wi-Fi, More; a link to HA says "not
       in the recovery app"); your check of the recovery app: looks good (2026-11-03).
 
+## Sendspin: Music Assistant's player (2026-11-25)
+
+Your request: Sendspin for the P4 and S3 models (network audio player, multi-room in step, what
+plays, its controls; the microphone later), tested on the S3. Decided with you: the pairing code
+on the screen and "Allow unpaired" off by default; the last one to start music wins; alarms and
+sounds play over the stream, which stays in step; Group name + Switch group as the extras (no
+album colors, no Opus, no dashboard now-playing); a section on the Sound page; off by default;
+the screens as in the mockup. Design: docs/architecture.md section 9.6 (Sendspin), guide
+[home-assistant/music-assistant.md](home-assistant/music-assistant.md).
+
+- [x] sendspin-cpp 0.10 (Open Home Foundation) as the library, component `sendspin`, the stream
+      through `audio::sync_*` with the DMA's time from the I2S `on_sent` interrupt (host tests
+      `dma_*`), mDNS `_sendspin._tcp`, NVS storage, the task only while on.
+- [x] JC3248W535 with Music Assistant 2.10.8 (2026-11-25): Music Assistant found it at once;
+      pairing with the 6-digit code (shown in the alert strip, typed in Music Assistant), FLAC
+      48 kHz mono, title, artist, album, cover, position; pause, play, seek, next from the panel and
+      from Music Assistant; volume both ways, mute from Music Assistant ("Muted"), the panel's
+      volume ends it; forget pairings, pairing again; 25 minutes of music with 1 underrun (when a
+      stream ended). Clock filter error 0.2 to 0.8 ms. Measured by frames and the clock only: what
+      came out was white noise (next item).
+- [x] White noise instead of music on both boards (heard by you 2026-11-25): the queue between
+      the library and the audio task held 8191 bytes, not 8192 (`xStreamBufferCreateWithCaps`
+      keeps one byte of the size back), so a full queue took an odd byte and every sample after it
+      was read one byte off. Fixed (one byte more, checked at the start); on the JC3248W535 the
+      samples read out of the queue are those written into it (captured over the console, a full
+      queue, after a seek and a next track); the JC3248W535, the hallway and the kitchen
+      JC4880P443C updated (the kitchen with its web image, its dashboard kept). You heard it play
+      on all three (2026-11-25).
+- [x] The rules on the JC3248W535: a file of the card while Music Assistant plays makes the panel
+      leave its group (Music Assistant: idle), Music Assistant's play stops the card's file, a
+      spoken message (24 kHz) over the stream (48 kHz) without a loss of sync.
+- [x] Groups with a second Sendspin player (`sendspin daemon` 9.1.0 on the PC, connected to Music
+      Assistant): Switch group joins the PC's group (the same track and position, the PC 24 bit
+      stereo, the panel 16 bit mono), a file of the card leaves it (the PC plays on), Switch group
+      while the card's file plays joins it again and stops the file.
+- [x] Recovery app unchanged: the library is fetched for the main firmware only (its Kconfig
+      selected `HTTPD_WS_SUPPORT` in the recovery app before that rule).
+- [x] Web: `/api/sendspin`, the Player page's card and group line; `tools/test_web.py` 122 of 122,
+      `tools/test_web_ui.py` 20 of 20 on the JC3248W535.
+- [x] RAM on the JC3248W535: off 66 KB internal free (69 KB before the change, another boot), on
+      49 KB, the same while it plays; PSRAM 1.5 MB. Accepted by you (2026-11-25: it is opt-in).
+- [x] JC4880P443C hallway (2026-11-25, Allow unpaired on for the test: its screen is on the wall,
+      the code could not be read): Music Assistant found it at once, FLAC 48 kHz mono, title,
+      artist, album, cover, the position in step with the clock (10.08 s in 10.09 s); pause, play,
+      seek, next from the panel (web), pause, play, previous from Music Assistant; volume both ways,
+      mute from Music Assistant, a volume change ends it. With the JC3248W535: the S3's Switch
+      group joins the hallway's group, the hallway's leaves it and joins the S3's (the same track
+      and position). RAM: on 211 KB internal free, off 232 KB (21 KB, given back in two cycles),
+      PSRAM 1.5 MB; 258 KB after the boot, 26 KB of it gone since the first music, Sendspin off as
+      well (not measured further). Left off and not paired, as found. Kitchen and mic: built.
+- [ ] Music Assistant 2.10.8: Switch group into a group that Music Assistant rebuilt after its
+      first speaker left it (by Switch group) plays nothing. Music Assistant lists the panel as
+      playing in the group but sends no stream; the JC3248W535 and the JC4880P443C alike, so not
+      the board. A group started afresh in Music Assistant works. Check with a newer Music
+      Assistant.
+- [ ] By ear: the panel and another speaker in one group of Music Assistant, are they in step?
+      The library's numbers say so; nothing here can listen (the bench webcam was offline). If one
+      is late by a fixed amount, that is the delay of the amplifier or DAC after the DMA: a board
+      constant for `PlayerRoleConfig::fixed_delay_us` (each board's own; the per-speaker delay of
+      Music Assistant is the user's).
+- [ ] A refused server: "Not paired" is shown when a Music Assistant connects unpaired while
+      Allow unpaired is off; the mockup's "Refused" state needs a callback the library has not
+      (it only logs `server/activate inadmissible`).
+- [ ] The microphone as Sendspin's source role (P4): later, by your choice.
+- [ ] Console `player` shows the card's queue as "playing" while Music Assistant's stream plays
+      (the audio task's music is the stream then); the screens and the web show Music Assistant.
+- [x] The library's line "Provisioned Sendspin Pairing PSK: ..." at its first start (in the web
+      log with Debug on): checked 2026-11-25, it is the PSK's id (a SHA-256 hash, which every
+      handshake sends in the clear), not the PSK. No secret.
+
 ## Known issues
 
 - [x] **JC3248W535 boot loop with a camera tile on the main page** (your report 2026-10-21): it
@@ -2136,8 +2207,9 @@ Dashboard ([architecture.md](architecture.md) section 5):
 
 ## Next steps
 
-State as of 2026-10-17. The firmware runs on the WT32-SC01, the JC3248W535 and the
-JC4880P443C; what is left of the bring-up is listed in the "Step" sections above.
+State as of 2026-11-25. The firmware runs on the WT32-SC01, the JC3248W535 and the
+JC4880P443C; what is left of the bring-up is listed in the "Step" sections above. Sendspin
+(Music Assistant's player) runs on the JC3248W535 and the JC4880P443C (section "Sendspin").
 
 - [x] Time page (built 2026-10-21, ported from pixeled, [ui/web/web-app.md](ui/web/web-app.md)
       section 4): fixed zone or Home Assistant's, two SNTP servers, `/api/time`, backup section

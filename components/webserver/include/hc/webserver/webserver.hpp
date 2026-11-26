@@ -202,9 +202,19 @@ struct PlayerStatus {
     uint32_t error_serial;
     // changes when the cover of what plays changes; 0: none
     uint32_t cover_serial;
+    // what the page shows and controls: "device" (the device's own player) or
+    // "music_assistant" (Sendspin, components/sendspin)
+    const char *source;
+    // Music Assistant's group the device plays in, empty for the device's own player
+    char group[65];
+    bool can_seek;
+    // Music Assistant takes "switch": the device goes to the next group that plays
+    bool can_switch;
+    // Music Assistant muted the device
+    bool muted;
 };
 
-enum class PlayerCommand : uint8_t { Toggle, Next, Previous, Stop };
+enum class PlayerCommand : uint8_t { Toggle, Next, Previous, Stop, Switch };
 
 // What the web server needs of the player, filled in `main` with CONFIG_HC_UI_PLAYER (nullptr:
 // no player, and no Player page).
@@ -224,6 +234,34 @@ struct PlayerAccess {
     char *(*cover)(size_t &length, char *mime, size_t mime_size);
 };
 
+// Music Assistant's player (Sendspin, docs/home-assistant/music-assistant.md) as the card of the
+// web UI's Player page shows it. The pairing code is not here: it shows on the screen only.
+struct SendspinStatus {
+    // off, waiting, pairing, not_paired, connected
+    const char *state;
+    bool enabled;
+    // any Music Assistant may play without pairing
+    bool unpaired;
+    bool paired;
+    char server[65];
+    char group[65];
+    // the stream that plays here: "FLAC", "PCM", empty without one
+    char codec[8];
+    uint32_t rate;
+    uint8_t channels;
+    // the delay Music Assistant set for the device
+    uint16_t delay_ms;
+};
+
+// Filled in `main` with CONFIG_HC_SENDSPIN (nullptr: no Sendspin, and no card).
+struct SendspinAccess {
+    void (*status)(SendspinStatus &out);
+    // on or off, unpaired access; stored like the screen's switches
+    void (*set)(bool enabled, bool unpaired);
+    // every Music Assistant paired with the device has to pair again
+    void (*forget)();
+};
+
 struct Config {
     const char *device_name;
     const HassAccess *hass = nullptr;
@@ -236,6 +274,7 @@ struct Config {
     // the camera's routes (components/camera); up to 2
     void (*add_routes)(void *server) = nullptr;
     const PlayerAccess *player = nullptr;
+    const SendspinAccess *sendspin = nullptr;
 };
 
 // Starts the server and the DNS responder. The network component has to be started.

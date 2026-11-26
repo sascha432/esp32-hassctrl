@@ -4,7 +4,7 @@ A Home Assistant touch panel for ESP32, ESP32-S3 and ESP32-P4 boards, built on E
 LVGL. Design: [docs/architecture.md](docs/architecture.md), UI: [docs/ui/](docs/ui/README.md),
 new boards: [docs/adding-a-board.md](docs/adding-a-board.md), Home Assistant setup:
 [timer](docs/home-assistant/timer-helper.md), [motion sensor](docs/home-assistant/motion-sensor.md),
-[sounds](docs/home-assistant/say.md), open items:
+[sounds](docs/home-assistant/say.md), [Music Assistant](docs/home-assistant/music-assistant.md), open items:
 [docs/TODO.md](docs/TODO.md), what changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 ![JC4880P443C dashboard](docs/ui/images/jc4880p443c_dashboard.jpg)
@@ -66,6 +66,9 @@ new boards: [docs/adding-a-board.md](docs/adding-a-board.md), Home Assistant set
   sounds pause it, a play symbol in the status bar opens it.
 - Player page in the web UI: what plays with its cover, play/pause, previous, next, stop, seek, shuffle, repeat, volume
   and the songs that come next.
+- Music Assistant player over Sendspin (JC3248W535, JC4880P443C; off until switched on): plays in step with Music
+  Assistant's other speakers, its track, cover and group on the Player page, its controls and Switch group, volume
+  and mute both ways, pairing with a code shown on the screen ([guide](docs/home-assistant/music-assistant.md)).
 - Local GPIO switch: relays switched from Home Assistant. Local GPIO sensor: a motion sensor
   reported to Home Assistant, held on for 1 to 60 min after the last motion; the web UI shows a missing helper. Both found by the device's name, no setup (see "Supported hardware").
 

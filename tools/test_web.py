@@ -474,6 +474,11 @@ def main() -> None:
         check(status in (401, 404), f"GET {path} without login is refused", str(status))
     status, _, _ = c.request("POST", "/api/player", form={"action": "toggle"})
     check(status in (401, 404, 405), "POST /api/player without login is refused", str(status))
+    # Music Assistant's player (CONFIG_HC_SENDSPIN; unknown path without it)
+    status, _, _ = c.request("GET", "/api/sendspin")
+    check(status in (401, 404), "GET /api/sendspin without login is refused", str(status))
+    status, _, _ = c.request("POST", "/api/sendspin", form={"enabled": "0"})
+    check(status in (401, 404, 405), "POST /api/sendspin without login is refused", str(status))
     status, answer, _ = c.request("POST", "/api/setup/user", form={"username": "intruder", "password": "12345678"})
     check(status == 403, "a second login cannot be created", f"{status} {answer}")
 
@@ -573,14 +578,36 @@ def main() -> None:
               "GET /api/player", f"{player.get('state')} {player.get('count')} queued")
         check(isinstance(player.get("next"), list) and len(player["next"]) <= 20, "up next is a list of at most 20",
               str(player.get("next")))
+        check(player.get("source") in ("device", "music_assistant")
+              and {"group", "can_seek", "can_switch", "muted"} <= set(player),
+              "GET /api/player says what it shows", f"{player.get('source')} '{player.get('group')}'")
         for form, name in [({"action": "dance"}, "an unknown action"), ({"volume": "101"}, "volume 101"),
                            ({"volume": "x"}, "a volume that is no number"), ({"repeat": "twice"}, "repeat twice"),
-                           ({"shuffle": "yes"}, "shuffle yes"), ({"seek": "-5"}, "a negative seek")]:
+                           ({"shuffle": "yes"}, "shuffle yes"), ({"seek": "-5"}, "a negative seek"),
+                           ({"action": "switcheroo"}, "an action like switch")]:
             status, answer, _ = c.request("POST", "/api/player", form=form)
             check(status == 400, f"POST /api/player {name} is refused", f"{status} {answer.get('error', '')}")
         status, again, _ = c.request("GET", "/api/player")
         check(status == 200 and again.get("volume") == player.get("volume"), "the refused requests changed nothing",
               str(again.get("volume")))
+
+    # Music Assistant's player: read and wrong values only, it is not switched
+    status, sendspin, _ = c.request("GET", "/api/sendspin")
+    if status == 404:
+        print("  (no Sendspin: /api/sendspin skipped)")
+    else:
+        check(status == 200 and sendspin.get("state") in ("off", "waiting", "pairing", "not_paired", "connected")
+              and {"enabled", "unpaired", "paired", "server", "group", "codec", "rate", "delay_ms"} <= set(sendspin),
+              "GET /api/sendspin", f"{sendspin.get('state')} '{sendspin.get('server')}'")
+        check(not ({"code", "pairing_code"} & set(sendspin)), "no pairing code on the web", ", ".join(sorted(sendspin)))
+        for form, name in [({"enabled": "yes"}, "enabled yes"), ({"unpaired": "2"}, "unpaired 2"),
+                           ({"action": "pair"}, "an unknown action")]:
+            status, answer, _ = c.request("POST", "/api/sendspin", form=form)
+            check(status == 400, f"POST /api/sendspin {name} is refused", f"{status} {answer.get('error', '')}")
+        status, again, _ = c.request("GET", "/api/sendspin")
+        check(status == 200 and again.get("enabled") == sendspin.get("enabled")
+              and again.get("unpaired") == sendspin.get("unpaired"), "the refused requests changed nothing",
+              f"{again.get('enabled')} {again.get('unpaired')}")
 
     conn = http.client.HTTPConnection(args.device, timeout=60)
     conn.request("GET", "/api/fs/files.zip", headers={"Cookie": c.cookie})

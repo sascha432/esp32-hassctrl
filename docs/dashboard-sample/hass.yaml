@@ -22,8 +22,8 @@
 
 # ---------------------------------------------------------------------------------- settings
 # Besides the dashboard (`defaults`, `tiles`), this file may carry the settings sections of the
-# backup file (System page, Backup): `hass`, `network`, `display`, `sound`, `alarm`, `camera`,
-# `time`, `webui`.
+# backup file (System page, Backup): `hass`, `network`, `display`, `sound`, `sendspin`, `alarm`,
+# `camera`, `time`, `webui`.
 # They are checked together with the dashboard, a problem in either refuses the whole import,
 # and applied after it. A section that is not here stays as it is, and so does a field that is
 # not in its section. The tokens and passwords below work in both files; an export never writes
@@ -134,6 +134,14 @@
 #  mic_gain_db: 42          # 0 to 60, on boards with a microphone (JC4880P443C); counts without auto gain
 #  mic_auto_gain: true      # the codec holds a voice at about -18 dBFS
 #  vibration: true
+
+# Music Assistant's player (Sendspin), on boards with a speaker (JC3248W535, JC4880P443C): Music
+# Assistant plays on the device, in step with its other speakers. Music Assistant pairs with the
+# code the screen shows (its Settings, Players: the device); the pairings stay on the device and
+# are in no file, an import keeps them. Guide: docs/home-assistant/music-assistant.md.
+#sendspin:
+#  enabled: false           # on: Music Assistant finds the device on the network
+#  allow_unpaired: false    # any Music Assistant on the network may play without pairing
 
 # The alarm clock, on boards with a speaker: up to 5 alarms. An import replaces the list; a
 # file with one alarm directly under `alarm:` (time, days ... before 2026-10-21) gives one alarm.

@@ -11,6 +11,7 @@ if(CONFIG_HC_WEB_FIRMWARE_ROUTES)
                      "src/api_dashboard.cpp"
                      "src/api_hass.cpp"
                      "src/api_player.cpp"
+                     "src/api_sendspin.cpp"
                      "src/api_time.cpp")
 endif()
 idf_component_register(SRCS ${srcs}
