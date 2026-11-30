@@ -36,7 +36,7 @@ namespace hc::webserver::detail {
 namespace {
 
 constexpr const char *kTag = "web";
-constexpr size_t kMaxTopics = 8;
+constexpr size_t kMaxTopics = 10;
 // a tab each; more than the browsers of a household
 constexpr size_t kMaxClients = 8;
 constexpr size_t kMaxPath = 32;

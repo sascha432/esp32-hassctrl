@@ -122,6 +122,10 @@ struct Request {
     // Stream: the download, on the heap; the task takes it (play_stream)
     std::shared_ptr<core::ByteRing> *ring;
 #endif
+#if CONFIG_HC_AUDIO_SYNC
+    // Sync, SyncStop: whose stream
+    SyncOwner *owner;
+#endif
     uint16_t hz;
     char path[kMaxPath];
 };
@@ -171,9 +175,12 @@ bool IRAM_ATTR on_send_overflow(i2s_chan_handle_t, i2s_event_data_t *, void *)
 #endif
 
 #if CONFIG_HC_AUDIO_SYNC
-SyncPlayed g_sync_played = nullptr;
-SyncReplaced g_sync_replaced = nullptr;
-std::atomic<bool> g_sync_muted{false};
+// whose stream plays as the writers see it: set by sync_start(), nullptr once it ended (sync_stop,
+// the player's music took its place)
+std::atomic<SyncOwner *> g_sync_owner{nullptr};
+// the owner whose sync_start() the task has not taken yet: its writes wait (the start may still
+// clear the queue of another owner's frames)
+std::atomic<SyncOwner *> g_sync_pending{nullptr};
 // when the DMA sent its last buffer: the low 32 bits of esp_timer_get_time() (dma_timing.hpp)
 std::atomic<uint32_t> g_sent_us{0};
 
@@ -256,10 +263,10 @@ public:
 #endif
 #if CONFIG_HC_AUDIO_SYNC
         case Kind::Sync:
-            start_media(request);
+            start_synced(request);
             return;
         case Kind::SyncStop:
-            if (synced()) {
+            if (synced() && sync_owner_ == request.owner) {
                 end_media(false, false);
             }
             return;
@@ -520,8 +527,8 @@ private:
         media_ = open_media(request);
 #if CONFIG_HC_AUDIO_SYNC
         // the player's music took the synced stream's place: its server is told (it leaves the group)
-        if (was_synced && !synced() && g_sync_replaced != nullptr) {
-            g_sync_replaced();
+        if (was_synced && !synced()) {
+            replace_synced();
         }
 #endif
         if (media_ == nullptr) {
@@ -611,12 +618,43 @@ private:
     // `frames` of the chunk, the rest of it was silence.
     void step_synced(int16_t *buffer, size_t count, uint32_t rate)
     {
-        apply_gain(buffer, count, g_sync_muted.load(std::memory_order_relaxed) ? 0 : g_gain.load(std::memory_order_relaxed));
+        const bool muted = sync_owner_ != nullptr && sync_owner_->muted.load(std::memory_order_relaxed);
+        apply_gain(buffer, count, muted ? 0 : g_gain.load(std::memory_order_relaxed));
         const int64_t finish = write(buffer, count);
         const size_t frames = sync_.last_frames();
-        if (frames > 0 && g_sync_played != nullptr) {
-            g_sync_played(static_cast<uint32_t>(frames),
-                          finish - static_cast<int64_t>(count - frames) * 1000000 / static_cast<int64_t>(rate));
+        if (frames > 0 && sync_owner_ != nullptr && sync_owner_->played != nullptr) {
+            sync_owner_->played(static_cast<uint32_t>(frames),
+                                finish - static_cast<int64_t>(count - frames) * 1000000 / static_cast<int64_t>(rate));
+        }
+    }
+
+    // An owner's stream starts. Another owner's that plays ends and that one is told; what another
+    // owner left in the queue goes (its writes after it was replaced among it).
+    void start_synced(const Request &request)
+    {
+        if (sync_owner_ != nullptr && sync_owner_ != request.owner) {
+            if (synced()) {
+                replace_synced();
+            }
+            sync_.clear();
+        }
+        sync_owner_ = request.owner;
+        start_media(request);
+        SyncOwner *pending = request.owner;
+        g_sync_pending.compare_exchange_strong(pending, nullptr);
+    }
+
+    // the synced stream lost its place (the player's music, another owner's stream): its owner is
+    // told, its writes are taken again as no one's
+    void replace_synced()
+    {
+        SyncOwner *owner = sync_owner_;
+        if (owner == nullptr) {
+            return;
+        }
+        g_sync_owner.compare_exchange_strong(owner, nullptr);
+        if (sync_owner_->replaced != nullptr) {
+            sync_owner_->replaced();
         }
     }
 
@@ -627,8 +665,8 @@ private:
     {
         const uint32_t frames = detail::frames_during(static_cast<uint32_t>(count), rate_, sync_.sample_rate(), sync_rest_);
         const size_t dropped = sync_.skip(frames);
-        if (dropped > 0 && g_sync_played != nullptr) {
-            g_sync_played(static_cast<uint32_t>(dropped), finish_us_);
+        if (dropped > 0 && sync_owner_ != nullptr && sync_owner_->played != nullptr) {
+            sync_owner_->played(static_cast<uint32_t>(dropped), finish_us_);
         }
     }
 #endif
@@ -768,6 +806,8 @@ private:
     Source *media_ = nullptr;
 #if CONFIG_HC_AUDIO_SYNC
     detail::SyncSource sync_;
+    // the owner of the stream the task started last (it may have ended since)
+    SyncOwner *sync_owner_ = nullptr;
     // the division's remainder of the stream's frames dropped under a sound (drop_synced)
     uint32_t sync_rest_ = 0;
     // when the last write's samples will have left the DMA (write())
@@ -1207,38 +1247,57 @@ void set_media_ended(MediaEnded callback)
 }
 
 #if CONFIG_HC_AUDIO_SYNC
-bool sync_start(SyncPlayed played, SyncReplaced replaced)
+bool sync_start(SyncOwner &owner)
 {
     if (g_queue == nullptr || !detail::SyncSource::create()) {
         return false;
     }
-    // read by the task after it took the request below
-    g_sync_played = played;
-    g_sync_replaced = replaced;
     detail::spectrum_prepare();
     g_media_state.store(MediaState::Playing);
     g_media_position_ms.store(0);
     g_media_duration_ms.store(0);
-    if (!post(make(Kind::Sync))) {
+    Request request = make(Kind::Sync);
+    request.owner = &owner;
+    g_sync_owner.store(&owner);
+    g_sync_pending.store(&owner);
+    if (!post(request)) {
         g_media_state.store(MediaState::Idle);
+        SyncOwner *self = &owner;
+        g_sync_owner.compare_exchange_strong(self, nullptr);
+        self = &owner;
+        g_sync_pending.compare_exchange_strong(self, nullptr);
         return false;
     }
     return true;
 }
 
-size_t sync_write(const int16_t *samples, size_t count, uint32_t rate, uint32_t timeout_ms)
+size_t sync_write(SyncOwner &owner, const int16_t *samples, size_t count, uint32_t rate, uint32_t timeout_ms)
 {
+    // another owner's stream plays, or the task has not taken this one's start: as long as a full
+    // queue would keep this writer
+    const SyncOwner *current = g_sync_owner.load();
+    if ((current != nullptr && current != &owner) || g_sync_pending.load() == &owner) {
+        vTaskDelay(std::max<TickType_t>(pdMS_TO_TICKS(timeout_ms), 1));
+        return 0;
+    }
     return detail::SyncSource::write(samples, count, rate, timeout_ms);
 }
 
-void sync_stop()
+void sync_stop(SyncOwner &owner)
 {
-    post(make(Kind::SyncStop));
+    SyncOwner *self = &owner;
+    if (!g_sync_owner.compare_exchange_strong(self, nullptr) && self != nullptr) {
+        // another owner's stream plays
+        return;
+    }
+    Request request = make(Kind::SyncStop);
+    request.owner = &owner;
+    post(request);
 }
 
-void sync_set_muted(bool muted)
+void sync_set_muted(SyncOwner &owner, bool muted)
 {
-    g_sync_muted.store(muted);
+    owner.muted.store(muted);
 }
 
 size_t sync_queued(uint32_t &rate)

@@ -13,6 +13,8 @@ CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
 # CONFIG_SENDSPIN_ENABLE_SOURCE is not set
 
 # Sockets: sdkconfig.defaults' budget plus Sendspin's server (hc::sendspin::kSockets: 3 connections
-# and the 3 every esp_http_server takes; components/webserver/src/webserver.cpp checks the sum).
-CONFIG_LWIP_MAX_SOCKETS=30
-CONFIG_LWIP_MAX_ACTIVE_TCP=30
+# and the 3 every esp_http_server takes) and AirPlay's (hc::airplay::kSockets: the RTSP listener,
+# 2 connections, a session's 3 UDP sockets, a request to the sender's remote control);
+# components/webserver/src/webserver.cpp checks the sum.
+CONFIG_LWIP_MAX_SOCKETS=37
+CONFIG_LWIP_MAX_ACTIVE_TCP=33

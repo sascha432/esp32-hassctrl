@@ -1115,11 +1115,11 @@ Your report of the first version (2026-10-09):
 - [x] Volume slider on quick settings when audio is built in.
 - [x] Slider ticks: one per 1/25 of a slider's range (14 px on the light panel's bar), at most one
       per 25 ms, so the rate follows the speed (sim: 9/s slow, 33/s fast).
-- [x] MP3: esp_audio_codec (Espressif-only license, prebuilt). Played on the board from the
+- [x] MP3: esp_audio_codec (prebuilt). Played on the board from the
       console: `sound play /fs/sounds/alarms/Helium.mp3` and `sound alarm <file>`. The ESP32-P4
       has no hardware audio decoder (only JPEG and H.264); the library has optimized P4 builds.
 - [x] Alarm in Settings with time, days, snooze, sound; full volume, cannot be muted by the
-      volume; six AOSP alarm sounds (Apache 2.0) with a preview on selection.
+      volume; six AOSP alarm sounds with a preview on selection.
 - [x] Your request (2026-10-21): up to 5 alarms, a Vibrate switch per alarm (it alone decides for
       the alarm; the Sound page's switch is for taps). Settings, Alarm is a list with a page per
       alarm (add, delete); NVS `ui/alarms`, the old `ui/alarm` read once into the first one; backup
@@ -1476,7 +1476,7 @@ Settings, Camera with its preview, and `/api/camera.jpg`, `/api/camera.mjpg`. Un
 test: the picture over the dashboard and a fixed login guest / password.
 
 - [x] Sensor: an OV02C10 (chip ID 0x5602 at 0x36 on the touch bus). esp_cam_sensor 2.6 has no
-      driver for it; the vendor demo's driver (Apache-2.0) is in `components/camera/ov02c10`, with
+      driver for it; the vendor demo's driver is in `components/camera/ov02c10`, with
       `tline_ns` added (esp_video 2.x failed the auto exposure without it). 1 lane, 1288x728 RAW10,
       30 fps through the ISP as RGB565.
 - [x] The capture task runs on core 0: the CSI's DMA interrupt shares the DW-GDMA group with the
@@ -1861,11 +1861,49 @@ the screens as in the mockup. Design: docs/architecture.md section 9.6 (Sendspin
       Allow unpaired is off; the mockup's "Refused" state needs a callback the library has not
       (it only logs `server/activate inadmissible`).
 - [ ] The microphone as Sendspin's source role (P4): later, by your choice.
-- [ ] Console `player` shows the card's queue as "playing" while Music Assistant's stream plays
-      (the audio task's music is the stream then); the screens and the web show Music Assistant.
+- [ ] Console `player` shows the card's queue as "playing" while Music Assistant's (or AirPlay's)
+      stream plays (the audio task's music is the stream then); the screens and the web show it.
 - [x] The library's line "Provisioned Sendspin Pairing PSK: ..." at its first start (in the web
       log with Debug on): checked 2026-11-25, it is the PSK's id (a SHA-256 hash, which every
       handshake sends in the clear), not the PSK. No secret.
+
+## AirPlay receiver (2026-11-28)
+
+Your request: what AirPlay (and AirPlay 2) would take; decided with you 2026-11-27: AirPlay 1 only,
+our own C++ after squeezelite-esp32's receiver; tested on the S3 first. Design:
+docs/architecture.md section 9.6 (AirPlay), guide [home-assistant/airplay.md](home-assistant/airplay.md).
+
+- [x] Step 0: `audio::sync_*` got an owner (`audio::SyncOwner`): the last component to start the
+      stream owns it, the one before is told, its late writes and stop change nothing; a start's
+      writes wait until the audio task took it. `main/ui_player.cpp` asks a table of sources.
+      JC3248W535: Sendspin plays, pauses and goes on, a sound over it, `test_web.py` 122 of 122.
+- [x] Component `airplay` and its parts on the JC3248W535 (2026-11-27/28), senders on the PC:
+      pyatv 0.18 (L16, not encrypted) and a test sender of our own (ALAC from ffmpeg, 352 frames a
+      packet, AES, the challenge checked against the AirPort key, every 97th packet held back once).
+      Found at once (`_raop._tcp`); the captured frames handed to the audio equal the file's,
+      88200 of 88200, for PCM and for encrypted ALAC; the held-back packets asked again and
+      recovered; title, artist, album, a PNG cover, progress, the volume; pause (FLUSH) and on,
+      TEARDOWN; 90 s with the playout's error within 0.4 ms, nothing lost, late or underrun.
+- [x] The rules on the JC3248W535: a sound over AirPlay's music (it plays on); a file of the card
+      takes over (no remote control on the PC: the session ends); AirPlay takes over from the
+      card's file (the player stops); afterwards Music Assistant's paused track shows again.
+- [x] Fixed while testing: the first frames came about 15 ms early (the DMA's timing at a start)
+      and the clock moved when quicker timing answers came; now the start waits for a full ring of
+      reports and for 3 timing answers, and a resume is sample-exact.
+- [x] Screens and web: the Sound page's section and the Player page with AirPlay (the sim at
+      320x480, 480x320, 800x480, 480x800; on the JC3248W535 with the test sender), `/api/airplay`
+      and the Player page's card, `tools/test_web.py` 127 of 127. Backup section `airplay`.
+- [x] Playback from your iPhone on all devices (your report 2026-11-29: JC3248W535, the kitchen and
+      the hallway JC4880P443C). The two P4 units were switched on with `/api/airplay enabled=1` on
+      2026-11-29 (off by default); their `_raop._tcp` answers and RTSP port 5000 checked from the PC.
+- [ ] With your iPhone or Mac: the Music app (compressed ALAC from Apple's encoder), its remote
+      control (play/pause, next and the volume from the panel), a second sender taking over,
+      Sendspin and AirPlay taking over from each other with your Music Assistant.
+- [x] JC4880P443C, kitchen and hallway: built, updated over Wi-Fi 2026-11-29, playback confirmed
+      by you the same day.
+- [ ] With a slow first timing answer (the PC's test sender: 50 to 100 ms) the clock still moves
+      a few ms in the first 2 s, which the playout makes up with single frames. Check with a real
+      sender before anything else.
 
 ## Known issues
 

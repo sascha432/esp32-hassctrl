@@ -1,0 +1,12 @@
+## The AirPlay receiver (docs/architecture.md section 9.6, AirPlay): our own code, ported from the
+## MIT-licensed RAOP receiver of squeezelite-esp32. The ALAC decoder is Espressif's codec library,
+## the one components/audio takes for MP3 (fetched for the targets of the boards with audio, used
+## only with CONFIG_HC_AIRPLAY; without it nothing of it is linked).
+dependencies:
+  # the _raop._tcp service the senders find the panel by, and the query for the sender's remote
+  # control (_dacp._tcp); the responder runs in network
+  espressif/mdns: "^1.14.0"
+  espressif/esp_audio_codec:
+    version: "^2.6.2"
+    rules:
+      - if: "target in [esp32s3, esp32p4]"

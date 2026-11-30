@@ -202,15 +202,15 @@ struct PlayerStatus {
     uint32_t error_serial;
     // changes when the cover of what plays changes; 0: none
     uint32_t cover_serial;
-    // what the page shows and controls: "device" (the device's own player) or
-    // "music_assistant" (Sendspin, components/sendspin)
+    // what the page shows and controls: "device" (the device's own player), "music_assistant"
+    // (Sendspin, components/sendspin) or "airplay" (components/airplay)
     const char *source;
     // Music Assistant's group the device plays in, empty for the device's own player
     char group[65];
     bool can_seek;
     // Music Assistant takes "switch": the device goes to the next group that plays
     bool can_switch;
-    // Music Assistant muted the device
+    // Music Assistant or the AirPlay sender muted the device
     bool muted;
 };
 
@@ -262,6 +262,30 @@ struct SendspinAccess {
     void (*forget)();
 };
 
+// The AirPlay receiver (components/airplay, docs/home-assistant/airplay.md) as the card of the web
+// UI's Player page shows it.
+struct AirplayStatus {
+    // off, waiting, connected, playing
+    const char *state;
+    bool enabled;
+    // the sender: its address and what it says it is
+    char sender[16];
+    char client[48];
+    // the sender's remote control was found: the Player page's controls go to it
+    bool controls;
+    // the stream: "ALAC", "PCM", empty without one
+    char codec[8];
+    uint32_t rate;
+    uint8_t channels;
+};
+
+// Filled in `main` with CONFIG_HC_AIRPLAY (nullptr: no AirPlay, and no card).
+struct AirplayAccess {
+    void (*status)(AirplayStatus &out);
+    // on or off; stored like the screen's switch
+    void (*set)(bool enabled);
+};
+
 struct Config {
     const char *device_name;
     const HassAccess *hass = nullptr;
@@ -275,6 +299,7 @@ struct Config {
     void (*add_routes)(void *server) = nullptr;
     const PlayerAccess *player = nullptr;
     const SendspinAccess *sendspin = nullptr;
+    const AirplayAccess *airplay = nullptr;
 };
 
 // Starts the server and the DNS responder. The network component has to be started.

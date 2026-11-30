@@ -18,6 +18,9 @@
 #if CONFIG_HC_SENDSPIN
 #include "hc/sendspin/sendspin.hpp"
 #endif
+#if CONFIG_HC_AIRPLAY
+#include "hc/airplay/airplay.hpp"
+#endif
 #include "hc/ui/ui.hpp"
 #include "hc/webserver/webserver.hpp"
 #include "ui_backend.hpp"
@@ -333,6 +336,28 @@ void read_sendspin(const Node &value, bool apply, backup::Report &report)
     fields.finish();
     if (apply) {
         hc::sendspin::set_settings(s);
+    }
+}
+#endif
+
+#if CONFIG_HC_AIRPLAY
+// ---------------------------------------------------------------------------------- airplay
+
+// the AirPlay receiver (docs/home-assistant/airplay.md): on or off
+void write_airplay(backup::Writer &out)
+{
+    out.section("airplay");
+    out.boolean("enabled", hc::airplay::settings().enabled);
+}
+
+void read_airplay(const Node &value, bool apply, backup::Report &report)
+{
+    hc::airplay::Settings s = hc::airplay::settings();
+    backup::Fields fields(value, "airplay", report);
+    fields.boolean("enabled", s.enabled);
+    fields.finish();
+    if (apply) {
+        hc::airplay::set_settings(s);
     }
 }
 #endif
@@ -762,6 +787,9 @@ const backup::Section kSections[] = {
     {"sound", write_sound, read_sound},
 #if CONFIG_HC_SENDSPIN
     {"sendspin", write_sendspin, read_sendspin},
+#endif
+#if CONFIG_HC_AIRPLAY
+    {"airplay", write_airplay, read_airplay},
 #endif
     {"alarm", write_alarm, read_alarm, has_alarm},
     {"camera", write_camera, read_camera, has_camera}, {"hass", write_hass, read_hass},

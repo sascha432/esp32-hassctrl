@@ -396,10 +396,16 @@ It follows the state on the live socket (section 4.3, checked every second).
   (waiting, pairing, connected, not paired in red), server (", paired"), group, stream ("FLAC,
   48 kHz, mono") and delay (set in Music Assistant), "Forget pairings" (after a question). The
   pairing code is never on the web: it shows on the device's screen.
+* AirPlay (only where `/api/airplay` answers): while a sender's music is what the device's Player
+  page shows, a line "AirPlay" under the tags, the buttons go to the sender's remote control, the
+  position is greyed out, Shuffle, Repeat and Switch group are hidden, "muted by the sender" while it
+  muted the device. A card "AirPlay" under Music Assistant's: the switch "AirPlay: play from an
+  iPhone, iPad or Mac", the state (waiting, connected, playing) and with a sender its address and
+  client, whether it has a remote control and the stream ("ALAC, 44.1 kHz, 2 channels (played mono)").
 
 * `GET /api/player` (web UI login): `{"state": "idle"|"playing"|"paused"|"failed"|"buffering"|"interrupted",
   "position_ms", "duration_ms", "index", "count", "shuffle", "repeat": "off"|"all"|"one", "volume",
-  "title", "artist", "album", "error", "error_serial", "cover_serial", "source": "device"|"music_assistant",
+  "title", "artist", "album", "error", "error_serial", "cover_serial", "source": "device"|"music_assistant"|"airplay",
   "group", "can_seek", "can_switch", "muted", "next": [title, ...]}`.
 * `POST /api/player` with any of `action=toggle|next|previous|stop|switch`, `seek=<ms>`, `shuffle=1|0`,
   `repeat=off|all|one`, `volume=0..100`; answers like GET, 400 with `error` for a wrong value.
@@ -407,6 +413,9 @@ It follows the state on the live socket (section 4.3, checked every second).
   "not_paired"|"connected", "enabled", "unpaired", "paired", "server", "group", "codec", "rate",
   "channels", "delay_ms"}`; `POST /api/sendspin` with any of `enabled=1|0`, `unpaired=1|0`,
   `action=forget`; answers like GET. Pushed on the live socket like `/api/player`.
+* `GET /api/airplay` (web UI login, only with `CONFIG_HC_AIRPLAY`): `{"state": "off"|"waiting"|"connected"|
+  "playing", "enabled", "sender", "client", "controls", "codec", "rate", "channels"}`; `POST /api/airplay`
+  with `enabled=1|0`; answers like GET. Pushed on the live socket like `/api/player`.
 * `GET /api/player/cover`: the cover as it is in the file (JPEG or PNG), 404 without one; the
   page asks again when `cover_serial` changes.
 * All 404 without the player (the recovery app).

@@ -28,6 +28,9 @@
 #if CONFIG_HC_UI_PLAYER
 #include "hc/player/player.hpp"
 #endif
+#if CONFIG_HC_AIRPLAY
+#include "hc/airplay/airplay.hpp"
+#endif
 #if CONFIG_HC_SENDSPIN
 #include "hc/sendspin/sendspin.hpp"
 #endif
@@ -1312,6 +1315,106 @@ int cmd_sendspin(int argc, char **argv)
 }
 #endif
 
+#if CONFIG_HC_AIRPLAY
+const char *airplay_state_name(hc::airplay::State state)
+{
+    switch (state) {
+    case hc::airplay::State::Off:
+        return "off";
+    case hc::airplay::State::Waiting:
+        return "waiting for a sender";
+    case hc::airplay::State::Connected:
+        return "connected, nothing plays";
+    case hc::airplay::State::Playing:
+        return "playing";
+    }
+    return "?";
+}
+
+void print_airplay()
+{
+    namespace ap = hc::airplay;
+    const ap::Status s = ap::status();
+    std::printf("state:    %s\n", airplay_state_name(s.state));
+    std::printf("settings: %s\n", s.settings.enabled ? "on" : "off");
+    if (s.state == ap::State::Off || s.state == ap::State::Waiting) {
+        if (s.state == ap::State::Waiting) {
+            std::printf("task:     %u bytes of stack never used\n", static_cast<unsigned>(s.stack_unused));
+        }
+        return;
+    }
+    std::printf("sender:   %s, %s, remote control %s\n", s.sender, s.client[0] != 0 ? s.client : "-",
+                s.controls ? "found" : "not found");
+    if (s.codec[0] != 0) {
+        std::printf("stream:   %s %lu Hz, %u ch, latency %lu frames\n", s.codec, static_cast<unsigned long>(s.rate),
+                    static_cast<unsigned>(s.channels), static_cast<unsigned long>(s.latency_frames));
+    }
+    std::printf("track:    '%s', '%s', '%s', %lu.%lu / %lu.%lu s\n", s.title, s.artist, s.album,
+                static_cast<unsigned long>(s.position_ms / 1000), static_cast<unsigned long>(s.position_ms % 1000 / 100),
+                static_cast<unsigned long>(s.duration_ms / 1000), static_cast<unsigned long>(s.duration_ms % 1000 / 100));
+    std::printf("volume:   %u%s\n", static_cast<unsigned>(s.volume), s.muted ? ", muted" : "");
+    if (s.clock_synced) {
+        std::printf("clock:    round trip %lu us, playout error %ld us\n", static_cast<unsigned long>(s.round_trip_us),
+                    static_cast<long>(s.error_us));
+    } else {
+        std::printf("clock:    not synced yet\n");
+    }
+    std::printf("packets:  %lu, %lu asked again, %lu recovered, %lu lost, %lu late\n", static_cast<unsigned long>(s.packets),
+                static_cast<unsigned long>(s.resends), static_cast<unsigned long>(s.recovered),
+                static_cast<unsigned long>(s.lost), static_cast<unsigned long>(s.late));
+    uint32_t serial = 0;
+    const hc::formats::Cover cover = ap::cover(serial);
+    if (cover.data) {
+        std::printf("cover:    %s, %u bytes\n", cover.mime.c_str(), static_cast<unsigned>(cover.size));
+    }
+    const hc::audio::MediaDebug debug = hc::audio::media_debug();
+    uint32_t rate = 0;
+    const size_t queued = hc::audio::sync_queued(rate);
+    std::printf("audio:    %lu frames played, %u queued, channel %lu Hz, %lu underruns since start\n",
+                static_cast<unsigned long>(s.played_frames), static_cast<unsigned>(queued),
+                static_cast<unsigned long>(debug.rate), static_cast<unsigned long>(debug.underruns));
+    std::printf("tasks:    %u and %u bytes of stack never used\n", static_cast<unsigned>(s.stack_unused),
+                static_cast<unsigned>(s.stream_stack_unused));
+}
+
+// The AirPlay receiver: what it does, switched on and off, the controls to the sender
+int cmd_airplay(int argc, char **argv)
+{
+    namespace ap = hc::airplay;
+    if (argc == 1 || (argc == 2 && std::strcmp(argv[1], "status") == 0)) {
+        print_airplay();
+        return 0;
+    }
+    if (argc == 2 && (std::strcmp(argv[1], "on") == 0 || std::strcmp(argv[1], "off") == 0)) {
+        ap::set_settings({.enabled = std::strcmp(argv[1], "on") == 0});
+        return 0;
+    }
+    if (argc == 2 && std::strcmp(argv[1], "leave") == 0) {
+        ap::leave();
+        return 0;
+    }
+    struct Named {
+        const char *name;
+        ap::Command command;
+    };
+    static constexpr Named kNamed[] = {{"play", ap::Command::Play},   {"pause", ap::Command::Pause},
+                                       {"toggle", ap::Command::Toggle}, {"next", ap::Command::Next},
+                                       {"prev", ap::Command::Previous}, {"stop", ap::Command::Stop}};
+    if (argc == 2) {
+        for (const Named &named : kNamed) {
+            if (std::strcmp(argv[1], named.name) == 0) {
+                if (!ap::command(named.command)) {
+                    std::printf("no sender with a remote control\n");
+                    return 1;
+                }
+                return 0;
+            }
+        }
+    }
+    return usage("airplay [status|on|off|leave|play|pause|toggle|next|prev|stop]");
+}
+#endif
+
 #if CONFIG_HC_MIC
 // The microphone without the screen: its level for a few seconds, a gain or the ALC for tuning the
 // constants of es8311.cpp (the stored setting comes back with the next change in Settings, Sound)
@@ -1759,6 +1862,10 @@ void register_commands()
     add("player", "media player: what plays, play a file or folder of the card or of the media library, control it",
         "[status|play <what>|folder <what>|pause|next|prev|stop|seek <s>|shuffle on|off|repeat off|all|one]",
         cmd_player);
+#endif
+#if CONFIG_HC_AIRPLAY
+    add("airplay", "AirPlay receiver: its state, on or off, the controls to the sender",
+        "[status|on|off|leave|play|pause|toggle|next|prev|stop]", cmd_airplay);
 #endif
 #if CONFIG_HC_SENDSPIN
     add("sendspin", "Music Assistant's player: its state, on or off, pairing, its controls",

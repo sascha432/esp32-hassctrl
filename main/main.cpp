@@ -42,6 +42,9 @@
 #include "esp_app_desc.h"
 #include "hc/sendspin/sendspin.hpp"
 #endif
+#if CONFIG_HC_AIRPLAY
+#include "hc/airplay/airplay.hpp"
+#endif
 #include "hc/light_sensor/ldr.hpp"
 #include "hc/light_sensor/light_sensor.hpp"
 #include "hc/logbuf/logbuf.hpp"
@@ -245,6 +248,24 @@ void start_sendspin()
                                                  .pairing_code = nullptr}};
     if (hc::sendspin::start(config) != ESP_OK) {
         ESP_LOGE(kTag, "Sendspin did not start");
+    }
+}
+#endif
+
+#if CONFIG_HC_AIRPLAY
+// The AirPlay receiver (docs/architecture.md section 9.6, AirPlay), after the network. The last
+// one to start music wins: AirPlay's stream stops the device's own player and takes the audio's
+// stream from Music Assistant's (components/audio tells components/sendspin); other music asks the
+// sender to pause. One volume: the sender's sets the device's, the device's is sent to the sender.
+void start_airplay()
+{
+    const hc::airplay::Config config{.name = hc::platform::device_name(),
+                                     .model = hc::board::info().name,
+                                     .volume = hc::audio::volume(),
+                                     .events = {.stream_start = [] { hc::player::stop(); },
+                                                .volume = ui_sound::follow_volume}};
+    if (hc::airplay::start(config) != ESP_OK) {
+        ESP_LOGE(kTag, "AirPlay did not start");
     }
 }
 #endif
@@ -715,6 +736,9 @@ extern "C" void app_main()
 #if CONFIG_HC_SENDSPIN
             hc::sendspin::leave();
 #endif
+#if CONFIG_HC_AIRPLAY
+            hc::airplay::leave();
+#endif
         });
 #endif
         if (hc::webserver::start({.device_name = hc::platform::device_name(),
@@ -732,6 +756,9 @@ extern "C" void app_main()
 #if CONFIG_HC_SENDSPIN
                                   .sendspin = &ui_player::sendspin_web_access(),
 #endif
+#if CONFIG_HC_AIRPLAY
+                                  .airplay = &ui_player::airplay_web_access(),
+#endif
                                   }) != ESP_OK) {
             ESP_LOGE(kTag, "web server did not start");
         }
@@ -740,6 +767,9 @@ extern "C" void app_main()
         }
 #if CONFIG_HC_SENDSPIN
         start_sendspin();
+#endif
+#if CONFIG_HC_AIRPLAY
+        start_airplay();
 #endif
     }
 

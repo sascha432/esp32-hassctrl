@@ -48,6 +48,13 @@ void switch_group();
 // its card of the web UI's Player page
 const hc::webserver::SendspinAccess &sendspin_web_access();
 #endif
+#if CONFIG_HC_AIRPLAY
+// the AirPlay receiver (components/airplay): the Sound page's section, its card of the web UI's
+// Player page
+void airplay_status(hc::ui::AirplayInfo &out);
+void set_airplay(bool enabled);
+const hc::webserver::AirplayAccess &airplay_web_access();
+#endif
 #endif
 
 } // namespace ui_player

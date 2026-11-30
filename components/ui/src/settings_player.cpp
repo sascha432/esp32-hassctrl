@@ -68,6 +68,8 @@ struct Player {
     lv_obj_t *play_label = nullptr;
     lv_obj_t *shuffle_label = nullptr;
     lv_obj_t *repeat_label = nullptr;
+    // Shuffle, Repeat, Switch group: hidden while an AirPlay sender's music shows (it has none)
+    lv_obj_t *options = nullptr;
     lv_obj_t *message = nullptr;
     // Music Assistant's group (or that it could play here), its Switch group, the position's card
     // (greyed out while a stream cannot seek), the volume's slider (its mute)
@@ -198,12 +200,14 @@ void follow_volume()
     }
 }
 
-// what belongs to Music Assistant: the chip with its group (or "ready" while nothing plays and it
-// could), its Switch group, a stream it cannot seek, its mute
-void show_music_assistant(const PlayerInfo &info)
+// what belongs to the music of another source: the chip (Music Assistant's group, "ready" while
+// nothing plays and it could; AirPlay), Music Assistant's Switch group, a stream it cannot seek,
+// its mute
+void show_source(const PlayerInfo &info)
 {
-    const bool plays = info.music_assistant == MusicAssistant::Plays;
-    const char *chip = plays                                                                  ? info.group
+    const bool plays = info.music_assistant == MusicAssistant::Plays || info.airplay;
+    const char *chip = info.airplay                                                           ? "AirPlay"
+                       : plays                                                                ? info.group
                        : info.music_assistant == MusicAssistant::Ready && !loaded(info.state) ? "Music Assistant: ready"
                                                                                                : "";
     char text[96];
@@ -218,7 +222,9 @@ void show_music_assistant(const PlayerInfo &info)
     if (g.switch_button != nullptr) {
         set_visible(g.switch_button, info.can_switch);
     }
-    // the device's own files keep their slider as it was; Music Assistant's live streams cannot seek
+    set_visible(g.options, !info.airplay);
+    // the device's own files keep their slider as it was; Music Assistant's live streams and
+    // AirPlay cannot seek
     const bool seek = !plays || info.can_seek;
     if (seek) {
         lv_obj_clear_state(g.slider, LV_STATE_DISABLED);
@@ -234,7 +240,7 @@ void show_music_assistant(const PlayerInfo &info)
 void on_seek(lv_event_t *event)
 {
     if (g.info.duration_ms == 0 || !loaded(g.info.state) ||
-        (g.info.music_assistant == MusicAssistant::Plays && !g.info.can_seek)) {
+        ((g.info.music_assistant == MusicAssistant::Plays || g.info.airplay) && !g.info.can_seek)) {
         return;
     }
     const auto value = static_cast<uint64_t>(lv_slider_get_value(lv_event_get_target(event)));
@@ -325,7 +331,7 @@ void show_info(const PlayerInfo &info)
     if (g.shown && info.error_serial != g.error_serial) {
         show_message(info.error);
     }
-    show_music_assistant(info);
+    show_source(info);
     g.error_serial = info.error_serial;
     if (!lv_obj_has_state(g.slider, LV_STATE_PRESSED)) {
         const uint32_t position = loaded(info.state) ? info.position_ms : 0;
@@ -532,6 +538,7 @@ Built player_page(lv_obj_t *content)
     control(controls, LV_SYMBOL_STOP, [](lv_event_t *) { be().player_stop(); }, false);
 
     lv_obj_t *options = button_row(col);
+    g.options = options;
     lv_obj_set_flex_align(options, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     g.shuffle_label = lv_obj_get_child(
         t::button(options, LV_SYMBOL_SHUFFLE "  Shuffle", [](lv_event_t *) { be().player_set_shuffle(!g.info.shuffle); }),

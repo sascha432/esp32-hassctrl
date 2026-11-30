@@ -14,6 +14,9 @@
 #if CONFIG_HC_SENDSPIN
 #include "hc/sendspin/sendspin.hpp"
 #endif
+#if CONFIG_HC_AIRPLAY
+#include "hc/airplay/airplay.hpp"
+#endif
 #include "lvgl.h"
 #include "ui_sound.hpp"
 
@@ -76,57 +79,6 @@ hc::core::Pixels decode_png(const uint8_t *png, size_t size, uint32_t &width, ui
     return pixels;
 }
 
-#if CONFIG_HC_SENDSPIN
-// Music Assistant's stream is what the Player pages show and control (the last one to start music
-// wins): while it plays here, or while Music Assistant has a track for the device (paused there)
-// and the device's own player has nothing loaded.
-bool from_sendspin(const hc::sendspin::Status &s)
-{
-    if (s.state != hc::sendspin::State::Connected) {
-        return false;
-    }
-    return s.streaming || (s.title[0] != 0 && !hc::player::active());
-}
-
-bool from_sendspin()
-{
-    return from_sendspin(hc::sendspin::status());
-}
-
-void sendspin_info(const hc::sendspin::Status &s, hc::ui::PlayerInfo &out)
-{
-    const hc::audio::MediaState media = hc::audio::media_status().state;
-    out.state = s.paused || !s.streaming                  ? hc::ui::PlayerState::Paused
-                : media == hc::audio::MediaState::Interrupted ? hc::ui::PlayerState::Interrupted
-                                                              : hc::ui::PlayerState::Playing;
-    out.position_ms = s.position_ms;
-    out.duration_ms = s.duration_ms;
-    // one item: the pages show its title (none is "Nothing plays")
-    out.index = 0;
-    out.count = 1;
-    out.shuffle = s.shuffle;
-    out.repeat = s.repeat == hc::sendspin::Repeat::All   ? hc::ui::PlayerRepeat::All
-                 : s.repeat == hc::sendspin::Repeat::One ? hc::ui::PlayerRepeat::One
-                                                         : hc::ui::PlayerRepeat::Off;
-    std::snprintf(out.title, sizeof(out.title), "%s", s.title);
-    std::snprintf(out.artist, sizeof(out.artist), "%s", s.artist);
-    std::snprintf(out.album, sizeof(out.album), "%s", s.album);
-    out.error[0] = 0;
-    out.cover_serial = s.cover_serial;
-    out.music_assistant = hc::ui::MusicAssistant::Plays;
-    std::snprintf(out.group, sizeof(out.group), "%s", s.group);
-    out.can_seek = s.seek_max_ms > 0;
-    out.can_switch = (s.commands & hc::sendspin::bit(hc::sendspin::Command::Switch)) != 0;
-    out.muted = s.muted;
-}
-
-// a control of the Player pages to Music Assistant
-void sendspin_toggle(const hc::sendspin::Status &s)
-{
-    hc::sendspin::command(s.streaming && !s.paused ? hc::sendspin::Command::Pause : hc::sendspin::Command::Play);
-}
-#endif
-
 // A cover as the tags or Music Assistant have it (JPEG or PNG), as a square of `size`.
 bool decode_cover(const hc::formats::Cover &cover, uint16_t size, hc::core::Image &out)
 {
@@ -175,10 +127,329 @@ const char *state_name(hc::ui::PlayerState state)
     return "idle";
 }
 
+// What the Player pages show and control: an AirPlay sender's music, Music Assistant's stream or
+// the device's own player. The last one to start music wins, so one source plays at a time;
+// source() is the one shown.
+enum class Control : uint8_t { Toggle, Seek, Next, Previous, Stop, Shuffle, Repeat };
+
+struct Source {
+    // its name on the web (PlayerStatus::source)
+    const char *name;
+    // another source's music plays here now; holds: it has a track paused there (shown while
+    // nothing plays and the device's own player has nothing loaded); nullptr: the device's own
+    bool (*plays)();
+    bool (*holds)();
+    void (*info)(hc::ui::PlayerInfo &out);
+    // value: Seek the position (ms), Shuffle 1 (on) or 0, Repeat a hc::ui::PlayerRepeat
+    void (*control)(Control control, uint32_t value);
+    // the cover of what plays (JPEG or PNG), empty without one
+    hc::formats::Cover (*cover)();
+    // the titles of up to `max` items that come next
+    hc::memory::Vector<hc::memory::String> (*upcoming)(size_t max);
+};
+
+#if CONFIG_HC_SENDSPIN || CONFIG_HC_AIRPLAY
+// another source's queue is its own: nothing comes next here while its music is shown
+hc::memory::Vector<hc::memory::String> no_upcoming(size_t)
+{
+    return {};
+}
+#endif
+
+#if CONFIG_HC_AIRPLAY
+// ---- an AirPlay sender's music (components/airplay)
+
+bool airplay_plays()
+{
+    return hc::airplay::status().state == hc::airplay::State::Playing;
+}
+
+bool airplay_holds()
+{
+    const hc::airplay::Status s = hc::airplay::status();
+    return s.state == hc::airplay::State::Connected && s.title[0] != 0;
+}
+
+void airplay_info(hc::ui::PlayerInfo &out)
+{
+    const hc::airplay::Status s = hc::airplay::status();
+    const hc::audio::MediaState media = hc::audio::media_status().state;
+    out.state = s.state != hc::airplay::State::Playing        ? hc::ui::PlayerState::Paused
+                : media == hc::audio::MediaState::Interrupted ? hc::ui::PlayerState::Interrupted
+                                                              : hc::ui::PlayerState::Playing;
+    out.position_ms = s.position_ms;
+    out.duration_ms = s.duration_ms;
+    // one item: the pages show its title (none is "Nothing plays")
+    out.index = 0;
+    out.count = 1;
+    out.shuffle = false;
+    out.repeat = hc::ui::PlayerRepeat::Off;
+    std::snprintf(out.title, sizeof(out.title), "%s", s.title);
+    std::snprintf(out.artist, sizeof(out.artist), "%s", s.artist);
+    std::snprintf(out.album, sizeof(out.album), "%s", s.album);
+    out.error[0] = 0;
+    out.cover_serial = s.cover_serial;
+    out.music_assistant = hc::ui::MusicAssistant::None;
+    out.airplay = true;
+    out.group[0] = 0;
+    out.can_seek = false;
+    out.can_switch = false;
+    out.muted = s.muted;
+}
+
+// to the sender's remote control (DACP); it has no seek, shuffle or repeat
+void airplay_control(Control control, uint32_t)
+{
+    switch (control) {
+    case Control::Toggle:
+        hc::airplay::command(hc::airplay::Command::Toggle);
+        break;
+    case Control::Next:
+        hc::airplay::command(hc::airplay::Command::Next);
+        break;
+    case Control::Previous:
+        hc::airplay::command(hc::airplay::Command::Previous);
+        break;
+    case Control::Stop:
+        hc::airplay::command(hc::airplay::Command::Stop);
+        break;
+    case Control::Seek:
+    case Control::Shuffle:
+    case Control::Repeat:
+        break;
+    }
+}
+
+hc::formats::Cover airplay_cover()
+{
+    uint32_t serial = 0;
+    return hc::airplay::cover(serial);
+}
+
+constexpr Source kAirplay{.name = "airplay",
+                          .plays = airplay_plays,
+                          .holds = airplay_holds,
+                          .info = airplay_info,
+                          .control = airplay_control,
+                          .cover = airplay_cover,
+                          .upcoming = no_upcoming};
+#endif
+
+#if CONFIG_HC_SENDSPIN
+// ---- Music Assistant's stream (components/sendspin)
+
+// it plays here; it holds a track Music Assistant has for the device (paused there)
+bool sendspin_plays()
+{
+    const hc::sendspin::Status s = hc::sendspin::status();
+    return s.state == hc::sendspin::State::Connected && s.streaming;
+}
+
+bool sendspin_holds()
+{
+    const hc::sendspin::Status s = hc::sendspin::status();
+    return s.state == hc::sendspin::State::Connected && s.title[0] != 0;
+}
+
+void sendspin_info(hc::ui::PlayerInfo &out)
+{
+    const hc::sendspin::Status s = hc::sendspin::status();
+    const hc::audio::MediaState media = hc::audio::media_status().state;
+    out.state = s.paused || !s.streaming                  ? hc::ui::PlayerState::Paused
+                : media == hc::audio::MediaState::Interrupted ? hc::ui::PlayerState::Interrupted
+                                                              : hc::ui::PlayerState::Playing;
+    out.position_ms = s.position_ms;
+    out.duration_ms = s.duration_ms;
+    // one item: the pages show its title (none is "Nothing plays")
+    out.index = 0;
+    out.count = 1;
+    out.shuffle = s.shuffle;
+    out.repeat = s.repeat == hc::sendspin::Repeat::All   ? hc::ui::PlayerRepeat::All
+                 : s.repeat == hc::sendspin::Repeat::One ? hc::ui::PlayerRepeat::One
+                                                         : hc::ui::PlayerRepeat::Off;
+    std::snprintf(out.title, sizeof(out.title), "%s", s.title);
+    std::snprintf(out.artist, sizeof(out.artist), "%s", s.artist);
+    std::snprintf(out.album, sizeof(out.album), "%s", s.album);
+    out.error[0] = 0;
+    out.cover_serial = s.cover_serial;
+    out.music_assistant = hc::ui::MusicAssistant::Plays;
+    out.airplay = false;
+    std::snprintf(out.group, sizeof(out.group), "%s", s.group);
+    out.can_seek = s.seek_max_ms > 0;
+    out.can_switch = (s.commands & hc::sendspin::bit(hc::sendspin::Command::Switch)) != 0;
+    out.muted = s.muted;
+}
+
+void sendspin_control(Control control, uint32_t value)
+{
+    using hc::sendspin::Command;
+    switch (control) {
+    case Control::Toggle: {
+        const hc::sendspin::Status s = hc::sendspin::status();
+        hc::sendspin::command(s.streaming && !s.paused ? Command::Pause : Command::Play);
+        break;
+    }
+    case Control::Seek:
+        hc::sendspin::command(Command::Seek, value);
+        break;
+    case Control::Next:
+        hc::sendspin::command(Command::Next);
+        break;
+    case Control::Previous:
+        hc::sendspin::command(Command::Previous);
+        break;
+    case Control::Stop:
+        hc::sendspin::command(Command::Stop);
+        break;
+    case Control::Shuffle:
+        hc::sendspin::command(value != 0 ? Command::Shuffle : Command::Unshuffle);
+        break;
+    case Control::Repeat: {
+        const auto repeat = static_cast<hc::ui::PlayerRepeat>(value);
+        hc::sendspin::command(repeat == hc::ui::PlayerRepeat::All   ? Command::RepeatAll
+                              : repeat == hc::ui::PlayerRepeat::One ? Command::RepeatOne
+                                                                    : Command::RepeatOff);
+        break;
+    }
+    }
+}
+
+hc::formats::Cover sendspin_cover()
+{
+    uint32_t serial = 0;
+    return hc::sendspin::cover(serial);
+}
+
+constexpr Source kSendspin{.name = "music_assistant",
+                           .plays = sendspin_plays,
+                           .holds = sendspin_holds,
+                           .info = sendspin_info,
+                           .control = sendspin_control,
+                           .cover = sendspin_cover,
+                           .upcoming = no_upcoming};
+#endif
+
+// ---- the device's own player (components/player)
+
+void device_info(hc::ui::PlayerInfo &out)
+{
+#if CONFIG_HC_SENDSPIN
+    // Music Assistant could take over, and the page can switch to a group that plays
+    const hc::sendspin::Status sendspin = hc::sendspin::status();
+    out.music_assistant = sendspin.state == hc::sendspin::State::Connected ? hc::ui::MusicAssistant::Ready
+                                                                           : hc::ui::MusicAssistant::None;
+    out.can_switch = out.music_assistant == hc::ui::MusicAssistant::Ready &&
+                     (sendspin.commands & hc::sendspin::bit(hc::sendspin::Command::Switch)) != 0;
+#else
+    out.music_assistant = hc::ui::MusicAssistant::None;
+    out.can_switch = false;
+#endif
+    out.airplay = false;
+    out.group[0] = 0;
+    out.muted = false;
+    const hc::player::Status s = hc::player::status();
+    out.state = state_of(s.state);
+    out.position_ms = s.position_ms;
+    out.duration_ms = s.duration_ms;
+    out.index = static_cast<uint16_t>(s.index);
+    out.count = static_cast<uint16_t>(std::min<size_t>(s.count, UINT16_MAX));
+    out.shuffle = s.shuffle;
+    out.repeat = static_cast<hc::ui::PlayerRepeat>(s.repeat);
+    std::snprintf(out.title, sizeof(out.title), "%s", s.title.c_str());
+    std::snprintf(out.artist, sizeof(out.artist), "%s", s.artist.c_str());
+    std::snprintf(out.album, sizeof(out.album), "%s", s.album.c_str());
+    std::snprintf(out.error, sizeof(out.error), "%s", s.error.c_str());
+    out.error_serial = s.error_serial;
+    // the tags' cover belongs to what plays; nothing loaded, no cover
+    uint32_t serial = 0;
+    hc::player::tags(serial);
+    out.cover_serial = hc::player::active() ? serial : 0;
+    out.can_seek = out.duration_ms > 0;
+}
+
+void device_control(Control control, uint32_t value)
+{
+    switch (control) {
+    case Control::Toggle:
+        hc::player::toggle();
+        break;
+    case Control::Seek:
+        hc::player::seek(value);
+        break;
+    case Control::Next:
+        hc::player::next();
+        break;
+    case Control::Previous:
+        hc::player::previous();
+        break;
+    case Control::Stop:
+        hc::player::stop();
+        break;
+    case Control::Shuffle:
+        hc::player::set_shuffle(value != 0);
+        break;
+    case Control::Repeat:
+        hc::player::set_repeat(static_cast<hc::player::Repeat>(value));
+        break;
+    }
+}
+
+// the tags' cover; nothing loaded, no cover
+hc::formats::Cover device_cover()
+{
+    uint32_t serial = 0;
+    const auto tags = hc::player::tags(serial);
+    return hc::player::active() && tags ? tags->cover : hc::formats::Cover{};
+}
+
+hc::memory::Vector<hc::memory::String> device_upcoming(size_t max)
+{
+    return hc::player::upcoming(max);
+}
+
+constexpr Source kDevice{.name = "device",
+                         .plays = nullptr,
+                         .holds = nullptr,
+                         .info = device_info,
+                         .control = device_control,
+                         .cover = device_cover,
+                         .upcoming = device_upcoming};
+
+// the others than the device's own player, in the order they are asked
+constexpr const Source *kRemotes[] = {
+#if CONFIG_HC_AIRPLAY
+    &kAirplay,
+#endif
+#if CONFIG_HC_SENDSPIN
+    &kSendspin,
+#endif
+    nullptr,
+};
+
+// The source the pages show: another one whose music plays here, else the device's own player
+// with something loaded, else another one that holds a paused track, else the device's own.
+const Source &source()
+{
+    for (const Source *remote : kRemotes) {
+        if (remote != nullptr && remote->plays()) {
+            return *remote;
+        }
+    }
+    if (!hc::player::active()) {
+        for (const Source *remote : kRemotes) {
+            if (remote != nullptr && remote->holds()) {
+                return *remote;
+            }
+        }
+    }
+    return kDevice;
+}
+
 void web_status(hc::webserver::PlayerStatus &out)
 {
+    const Source &shown = source();
     hc::ui::PlayerInfo info{};
-    ui_player::info(info);
+    shown.info(info);
     hc::ui::SoundSettings sound{};
     ui_sound::sound_settings(sound);
     out.state = state_name(info.state);
@@ -195,66 +466,33 @@ void web_status(hc::webserver::PlayerStatus &out)
     std::snprintf(out.error, sizeof(out.error), "%s", info.error);
     out.error_serial = info.error_serial;
     out.cover_serial = info.cover_serial;
-#if CONFIG_HC_SENDSPIN
-    const hc::sendspin::Status sendspin = hc::sendspin::status();
-    const bool from_ma = from_sendspin(sendspin);
-    out.source = from_ma ? "music_assistant" : "device";
-    std::snprintf(out.group, sizeof(out.group), "%s", from_ma ? sendspin.group : "");
-    out.can_seek = from_ma ? sendspin.seek_max_ms > 0 : info.duration_ms > 0;
-    out.can_switch = sendspin.state == hc::sendspin::State::Connected &&
-                     (sendspin.commands & hc::sendspin::bit(hc::sendspin::Command::Switch)) != 0;
-    out.muted = from_ma && sendspin.muted;
-#else
-    out.source = "device";
-    out.can_seek = info.duration_ms > 0;
-#endif
+    out.source = shown.name;
+    std::snprintf(out.group, sizeof(out.group), "%s", info.group);
+    out.can_seek = info.can_seek;
+    out.can_switch = info.can_switch;
+    out.muted = info.muted;
 }
 
 void web_command(hc::webserver::PlayerCommand command)
 {
-#if CONFIG_HC_SENDSPIN
-    const hc::sendspin::Status s = hc::sendspin::status();
-    if (from_sendspin(s)) {
-        switch (command) {
-        case hc::webserver::PlayerCommand::Toggle:
-            sendspin_toggle(s);
-            break;
-        case hc::webserver::PlayerCommand::Next:
-            hc::sendspin::command(hc::sendspin::Command::Next);
-            break;
-        case hc::webserver::PlayerCommand::Previous:
-            hc::sendspin::command(hc::sendspin::Command::Previous);
-            break;
-        case hc::webserver::PlayerCommand::Stop:
-            hc::sendspin::command(hc::sendspin::Command::Stop);
-            break;
-        case hc::webserver::PlayerCommand::Switch:
-            hc::sendspin::command(hc::sendspin::Command::Switch);
-            break;
-        }
-        return;
-    }
-    // the switch to a group of Music Assistant, also while the device's own player has music
-    if (command == hc::webserver::PlayerCommand::Switch) {
-        hc::sendspin::command(hc::sendspin::Command::Switch);
-        return;
-    }
-#endif
     switch (command) {
     case hc::webserver::PlayerCommand::Toggle:
-        hc::player::toggle();
+        source().control(Control::Toggle, 0);
         break;
     case hc::webserver::PlayerCommand::Next:
-        hc::player::next();
+        source().control(Control::Next, 0);
         break;
     case hc::webserver::PlayerCommand::Previous:
-        hc::player::previous();
+        source().control(Control::Previous, 0);
         break;
     case hc::webserver::PlayerCommand::Stop:
-        hc::player::stop();
+        source().control(Control::Stop, 0);
         break;
     case hc::webserver::PlayerCommand::Switch:
-        // only Music Assistant's (above)
+        // the switch to a group of Music Assistant, whatever plays
+#if CONFIG_HC_SENDSPIN
+        hc::sendspin::command(hc::sendspin::Command::Switch);
+#endif
         break;
     }
 }
@@ -270,20 +508,7 @@ void web_set_volume(uint8_t volume)
 
 char *web_cover(size_t &length, char *mime, size_t mime_size)
 {
-    hc::formats::Cover cover;
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        uint32_t serial = 0;
-        cover = hc::sendspin::cover(serial);
-    } else
-#endif
-    {
-        uint32_t serial = 0;
-        const auto tags = hc::player::tags(serial);
-        if (hc::player::active() && tags) {
-            cover = tags->cover;
-        }
-    }
+    const hc::formats::Cover cover = source().cover();
     if (!cover.data || cover.size == 0) {
         return nullptr;
     }
@@ -297,15 +522,9 @@ char *web_cover(size_t &length, char *mime, size_t mime_size)
     return data;
 }
 
-// Music Assistant's queue is its own: nothing comes next here while its stream is shown
 hc::memory::Vector<hc::memory::String> web_upcoming(size_t max)
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        return {};
-    }
-#endif
-    return hc::player::upcoming(max);
+    return source().upcoming(max);
 }
 
 const hc::webserver::PlayerAccess kWebAccess{
@@ -371,125 +590,45 @@ void play_media(const hc::core::MediaList &folder, size_t index)
     }
 }
 
-// The controls go to what the pages show: Music Assistant's stream or the device's own player.
+// The controls go to what the pages show (source()).
 void toggle()
 {
-#if CONFIG_HC_SENDSPIN
-    const hc::sendspin::Status s = hc::sendspin::status();
-    if (from_sendspin(s)) {
-        sendspin_toggle(s);
-        return;
-    }
-#endif
-    hc::player::toggle();
+    source().control(Control::Toggle, 0);
 }
 
 void seek(uint32_t ms)
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        hc::sendspin::command(hc::sendspin::Command::Seek, ms);
-        return;
-    }
-#endif
-    hc::player::seek(ms);
+    source().control(Control::Seek, ms);
 }
 
 void next()
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        hc::sendspin::command(hc::sendspin::Command::Next);
-        return;
-    }
-#endif
-    hc::player::next();
+    source().control(Control::Next, 0);
 }
 
 void previous()
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        hc::sendspin::command(hc::sendspin::Command::Previous);
-        return;
-    }
-#endif
-    hc::player::previous();
+    source().control(Control::Previous, 0);
 }
 
 void stop()
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        hc::sendspin::command(hc::sendspin::Command::Stop);
-        return;
-    }
-#endif
-    hc::player::stop();
+    source().control(Control::Stop, 0);
 }
 
 void set_shuffle(bool shuffle)
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        hc::sendspin::command(shuffle ? hc::sendspin::Command::Shuffle : hc::sendspin::Command::Unshuffle);
-        return;
-    }
-#endif
-    hc::player::set_shuffle(shuffle);
+    source().control(Control::Shuffle, shuffle ? 1 : 0);
 }
 
 void set_repeat(hc::ui::PlayerRepeat repeat)
 {
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        hc::sendspin::command(repeat == hc::ui::PlayerRepeat::All   ? hc::sendspin::Command::RepeatAll
-                              : repeat == hc::ui::PlayerRepeat::One ? hc::sendspin::Command::RepeatOne
-                                                                    : hc::sendspin::Command::RepeatOff);
-        return;
-    }
-#endif
-    hc::player::set_repeat(static_cast<hc::player::Repeat>(repeat));
+    source().control(Control::Repeat, static_cast<uint32_t>(repeat));
 }
 
 void info(hc::ui::PlayerInfo &out)
 {
-#if CONFIG_HC_SENDSPIN
-    const hc::sendspin::Status sendspin = hc::sendspin::status();
-    if (from_sendspin(sendspin)) {
-        sendspin_info(sendspin, out);
-        return;
-    }
-    // the device's own player; Music Assistant could take over, and the page can switch to a group
-    // that plays
-    out.music_assistant = sendspin.state == hc::sendspin::State::Connected ? hc::ui::MusicAssistant::Ready
-                                                                           : hc::ui::MusicAssistant::None;
-    out.can_switch = out.music_assistant == hc::ui::MusicAssistant::Ready &&
-                     (sendspin.commands & hc::sendspin::bit(hc::sendspin::Command::Switch)) != 0;
-#else
-    out.music_assistant = hc::ui::MusicAssistant::None;
-    out.can_switch = false;
-#endif
-    out.group[0] = 0;
-    out.muted = false;
-    const hc::player::Status s = hc::player::status();
-    out.state = state_of(s.state);
-    out.position_ms = s.position_ms;
-    out.duration_ms = s.duration_ms;
-    out.index = static_cast<uint16_t>(s.index);
-    out.count = static_cast<uint16_t>(std::min<size_t>(s.count, UINT16_MAX));
-    out.shuffle = s.shuffle;
-    out.repeat = static_cast<hc::ui::PlayerRepeat>(s.repeat);
-    std::snprintf(out.title, sizeof(out.title), "%s", s.title.c_str());
-    std::snprintf(out.artist, sizeof(out.artist), "%s", s.artist.c_str());
-    std::snprintf(out.album, sizeof(out.album), "%s", s.album.c_str());
-    std::snprintf(out.error, sizeof(out.error), "%s", s.error.c_str());
-    out.error_serial = s.error_serial;
-    // the tags' cover belongs to what plays; nothing loaded, no cover
-    uint32_t serial = 0;
-    hc::player::tags(serial);
-    out.cover_serial = hc::player::active() ? serial : 0;
-    out.can_seek = out.duration_ms > 0;
+    source().info(out);
 }
 
 bool spectrum(float *bands, size_t count)
@@ -519,17 +658,7 @@ bool is_media_playlist(const hc::core::MediaItem &item)
 
 bool cover(uint16_t size, hc::core::Image &out)
 {
-    uint32_t serial = 0;
-#if CONFIG_HC_SENDSPIN
-    if (from_sendspin()) {
-        return decode_cover(hc::sendspin::cover(serial), size, out);
-    }
-#endif
-    const auto tags = hc::player::tags(serial);
-    if (!hc::player::active() || !tags) {
-        return false;
-    }
-    return decode_cover(tags->cover, size, out);
+    return decode_cover(source().cover(), size, out);
 }
 
 void browse(std::string_view id, uint32_t generation)
@@ -629,6 +758,80 @@ const hc::webserver::SendspinAccess kSendspinWebAccess{
 const hc::webserver::SendspinAccess &sendspin_web_access()
 {
     return kSendspinWebAccess;
+}
+#endif
+
+#if CONFIG_HC_AIRPLAY
+void airplay_status(hc::ui::AirplayInfo &out)
+{
+    const hc::airplay::Status s = hc::airplay::status();
+    switch (s.state) {
+    case hc::airplay::State::Off:
+        out.state = hc::ui::AirplayState::Off;
+        break;
+    case hc::airplay::State::Waiting:
+        out.state = hc::ui::AirplayState::Waiting;
+        break;
+    case hc::airplay::State::Connected:
+        out.state = hc::ui::AirplayState::Connected;
+        break;
+    case hc::airplay::State::Playing:
+        out.state = hc::ui::AirplayState::Playing;
+        break;
+    }
+    out.enabled = s.settings.enabled;
+    std::snprintf(out.sender, sizeof(out.sender), "%s", s.sender);
+    std::snprintf(out.client, sizeof(out.client), "%s", s.client);
+    out.controls = s.controls;
+}
+
+void set_airplay(bool enabled)
+{
+    hc::airplay::Settings settings = hc::airplay::settings();
+    settings.enabled = enabled;
+    hc::airplay::set_settings(settings);
+}
+
+namespace {
+
+const char *airplay_state_name(hc::airplay::State state)
+{
+    switch (state) {
+    case hc::airplay::State::Off:
+        return "off";
+    case hc::airplay::State::Waiting:
+        return "waiting";
+    case hc::airplay::State::Connected:
+        return "connected";
+    case hc::airplay::State::Playing:
+        return "playing";
+    }
+    return "off";
+}
+
+void airplay_web_status(hc::webserver::AirplayStatus &out)
+{
+    const hc::airplay::Status s = hc::airplay::status();
+    out.state = airplay_state_name(s.state);
+    out.enabled = s.settings.enabled;
+    std::snprintf(out.sender, sizeof(out.sender), "%s", s.sender);
+    std::snprintf(out.client, sizeof(out.client), "%s", s.client);
+    out.controls = s.controls;
+    std::snprintf(out.codec, sizeof(out.codec), "%s", s.codec);
+    out.rate = s.rate;
+    out.channels = s.channels;
+}
+
+const hc::webserver::AirplayAccess kAirplayWebAccess{
+    .status = airplay_web_status,
+    .set = set_airplay,
+};
+
+} // namespace
+
+const hc::webserver::AirplayAccess &airplay_web_access()
+{
+    return kAirplayWebAccess;
 }
 #endif
 

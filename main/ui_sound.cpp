@@ -11,6 +11,9 @@
 #if CONFIG_HC_SENDSPIN
 #include "hc/sendspin/sendspin.hpp"
 #endif
+#if CONFIG_HC_AIRPLAY
+#include "hc/airplay/airplay.hpp"
+#endif
 #include "hc/platform/storage.hpp"
 #if CONFIG_HC_SDCARD
 #include "hc/sdcard/sdcard.hpp"
@@ -73,12 +76,15 @@ bool get_sound(hc::ui::SoundSettings &out)
 
 void set_sound(const hc::ui::SoundSettings &settings)
 {
-#if CONFIG_HC_SENDSPIN
-    // a volume chosen on the device: Music Assistant shows it
+    // a volume chosen on the device: Music Assistant and an AirPlay sender show it
     if (settings.volume != stored_sound().volume) {
+#if CONFIG_HC_SENDSPIN
         hc::sendspin::set_volume(settings.volume);
-    }
 #endif
+#if CONFIG_HC_AIRPLAY
+        hc::airplay::set_volume(settings.volume);
+#endif
+    }
     g_sound = settings;
     g_sound_loaded = true;
     hc::audio::set_volume(g_sound.volume);
@@ -406,7 +412,7 @@ void apply_stored_volume()
     hc::audio::set_volume(stored_sound().volume);
 }
 
-#if CONFIG_HC_SENDSPIN
+#if CONFIG_HC_SENDSPIN || CONFIG_HC_AIRPLAY
 void follow_volume(uint8_t volume)
 {
     hc::ui::SoundSettings settings = stored_sound();

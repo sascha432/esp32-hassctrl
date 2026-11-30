@@ -701,6 +701,10 @@ const hc::ui::Backend g_backend{
     .sendspin_forget = ui_player::sendspin_forget,
     .player_switch_group = ui_player::switch_group,
 #endif
+#if CONFIG_HC_AIRPLAY
+    .airplay_info = ui_player::airplay_status,
+    .set_airplay = ui_player::set_airplay,
+#endif
     .device_info = device_info,
     .time_text = time_text,
     .clock = clock_now,

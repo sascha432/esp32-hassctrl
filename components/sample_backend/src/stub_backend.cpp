@@ -978,6 +978,15 @@ constexpr const char *kMaServer = "Music Assistant (home)";
 constexpr const char *kMaGroups[] = {"Living room + Kitchen", "Kitchen", "Whole house"};
 #endif
 
+#if CONFIG_HC_AIRPLAY
+// the AirPlay receiver: its state, and whether the Player page shows its track (in g_player)
+struct FakeAirplay {
+    hc::ui::AirplayInfo info{};
+    bool plays = false;
+};
+FakeAirplay g_airplay;
+#endif
+
 void player_start(size_t index)
 {
     g_player.index = index;
@@ -1259,6 +1268,17 @@ void player_info(hc::ui::PlayerInfo &out)
         out.muted = g_ma.muted;
     }
 #endif
+#if CONFIG_HC_AIRPLAY
+    if (g_airplay.plays) {
+        out.airplay = true;
+        out.music_assistant = hc::ui::MusicAssistant::None;
+        out.group[0] = 0;
+        out.can_seek = false;
+        out.can_switch = false;
+        out.count = 1;
+        out.index = 0;
+    }
+#endif
 }
 
 // a cover for the media library's tracks: a gradient with a ring, its hue from the album
@@ -1444,6 +1464,14 @@ const hc::ui::Backend kBackend{
             print("switched to the group", g_ma.info.group);
         },
 #endif
+#if CONFIG_HC_AIRPLAY
+    .airplay_info = [](hc::ui::AirplayInfo &out) { out = g_airplay.info; },
+    .set_airplay =
+        [](bool enabled) {
+            set_airplay(enabled ? hc::sample::AirplaySample::Waiting : hc::sample::AirplaySample::Off);
+            print(enabled ? "AirPlay on" : "AirPlay off", "");
+        },
+#endif
     .device_info = device_info,
     .time_text = time_text,
     .clock = clock_now,
@@ -1534,6 +1562,29 @@ uint8_t backlight_percent()
 {
     return g_backlight;
 }
+
+#if CONFIG_HC_AIRPLAY
+void set_airplay(AirplaySample sample)
+{
+    using hc::ui::AirplayState;
+    g_airplay = {};
+    hc::ui::AirplayInfo &info = g_airplay.info;
+    info.enabled = sample != AirplaySample::Off;
+    info.state = sample == AirplaySample::Off       ? AirplayState::Off
+                 : sample == AirplaySample::Waiting ? AirplayState::Waiting
+                                                    : AirplayState::Playing;
+    if (sample == AirplaySample::Plays || sample == AirplaySample::PlaysNoControls) {
+        std::snprintf(info.sender, sizeof(info.sender), "192.168.0.30");
+        std::snprintf(info.client, sizeof(info.client), "%s",
+                      sample == AirplaySample::Plays ? "AirPlay/690.7.1" : "hassctrl-test/1.0");
+        info.controls = sample == AirplaySample::Plays;
+        g_airplay.plays = true;
+        g_player.queue = {{"Weightless Morning", "Harbor Lights", "Coastline", 238000}};
+        player_start(0);
+        g_player.position_ms = 61000;
+    }
+}
+#endif
 
 #if CONFIG_HC_SENDSPIN
 void set_music_assistant(MusicAssistantSample sample)

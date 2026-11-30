@@ -134,6 +134,9 @@ void on_replaced()
     }
 }
 
+// the stream in components/audio is this component's while it plays (another's replaces it)
+audio::SyncOwner g_sync{.played = on_played, .replaced = on_replaced};
+
 // ------------------------------------------------------------------------------------- storage
 
 // The library's keys whose values change with use are written later (the output delay Music
@@ -424,8 +427,8 @@ public:
             return 0;
         }
         if (format.channels == 1 && bytes == 2 && (reinterpret_cast<uintptr_t>(pcm.data()) & 1) == 0) {
-            return audio::sync_write(reinterpret_cast<const int16_t *>(pcm.data()), pcm.size() / 2, format.sample_rate,
-                                     timeout_ms) *
+            return audio::sync_write(g_sync, reinterpret_cast<const int16_t *>(pcm.data()), pcm.size() / 2,
+                                     format.sample_rate, timeout_ms) *
                    2;
         }
         const size_t frames = std::min(pcm.size() / frame, std::size(g_mono));
@@ -437,7 +440,7 @@ public:
             }
             g_mono[i] = static_cast<int16_t>(sum / format.channels);
         }
-        return audio::sync_write(g_mono, frames, format.sample_rate, timeout_ms) * frame;
+        return audio::sync_write(g_sync, g_mono, frames, format.sample_rate, timeout_ms) * frame;
     }
 
     // a stream starts: it plays as the music (a format change of a running one changes nothing
@@ -445,7 +448,7 @@ public:
     void on_stream_start() override
     {
         if (!streaming_ || g_replaced.exchange(false)) {
-            audio::sync_start(on_played, on_replaced);
+            audio::sync_start(g_sync);
         }
         streaming_ = true;
         {
@@ -476,7 +479,7 @@ public:
 
     void on_mute_changed(bool muted) override
     {
-        audio::sync_set_muted(muted);
+        audio::sync_set_muted(g_sync, muted);
         std::lock_guard lock(g_mutex);
         g_status.muted = muted;
     }
@@ -584,7 +587,7 @@ public:
     void stop_stream()
     {
         if (streaming_) {
-            audio::sync_stop();
+            audio::sync_stop(g_sync);
         }
         streaming_ = false;
         g_replaced.store(false);
@@ -812,7 +815,7 @@ void set_device_volume(uint8_t volume)
     // a volume the user chose: the player is heard again
     if (player->get_muted()) {
         player->update_muted(false);
-        audio::sync_set_muted(false);
+        audio::sync_set_muted(g_sync, false);
     }
 }
 

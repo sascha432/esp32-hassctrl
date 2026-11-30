@@ -168,6 +168,15 @@ void open_sound_music_assistant(sample::MusicAssistantSample state)
     scroll_to_section("Music Assistant");
 }
 
+// Settings, Sound with AirPlay's section in `sample`, scrolled to it
+void open_sound_airplay(sample::AirplaySample state)
+{
+    sample::set_music_assistant(sample::MusicAssistantSample::Off);
+    sample::set_airplay(state);
+    ui::settings::open(ui::settings::Page::Sound);
+    scroll_to_section("AirPlay");
+}
+
 const Page kPages[] = {
     {"dashboard", "the main page of the dashboard (the start screen with --dashboard none)",
      [] {
@@ -297,6 +306,18 @@ const Page kPages[] = {
          sample::set_music_assistant(sample::MusicAssistantSample::Connected);
          ui::settings::open(ui::settings::Page::Player);
      }},
+    {"player-airplay", "Settings, the player: an AirPlay sender plays (the chip, no seek)",
+     [] {
+         sample::set_music_assistant(sample::MusicAssistantSample::Off);
+         sample::set_airplay(sample::AirplaySample::Plays);
+         ui::settings::open(ui::settings::Page::Player);
+     }},
+    {"sound-airplay", "Settings, Sound at AirPlay's section: an iPhone plays",
+     [] { open_sound_airplay(sample::AirplaySample::Plays); }},
+    {"sound-airplay-waiting", "the same, on, no sender", [] { open_sound_airplay(sample::AirplaySample::Waiting); }},
+    {"sound-airplay-off", "the same, AirPlay off", [] { open_sound_airplay(sample::AirplaySample::Off); }},
+    {"sound-airplay-no-controls", "the same, a sender without a remote control",
+     [] { open_sound_airplay(sample::AirplaySample::PlaysNoControls); }},
     {"sound-ma", "Settings, Sound at Music Assistant's section: connected",
      [] { open_sound_music_assistant(sample::MusicAssistantSample::Connected); }},
     {"sound-ma-off", "the same, Sendspin off", [] { open_sound_music_assistant(sample::MusicAssistantSample::Off); }},

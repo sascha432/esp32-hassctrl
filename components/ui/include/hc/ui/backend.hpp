@@ -180,14 +180,16 @@ struct PlayerInfo {
     // off, Ready while Music Assistant could play here, Plays while the page shows its music
     // (title, cover, controls are Music Assistant's then)
     MusicAssistant music_assistant;
+    // an AirPlay sender's music (CONFIG_HC_AIRPLAY): title, cover and controls are the sender's
+    bool airplay;
     // Music Assistant's group the device plays in ("Living room + Kitchen"), empty otherwise
     char group[65];
     // the position slider seeks (a file of known length, a track of Music Assistant that is no
-    // live stream)
+    // live stream; never AirPlay's)
     bool can_seek;
     // Music Assistant takes "switch": the device goes to the next group that plays
     bool can_switch;
-    // Music Assistant muted the device
+    // Music Assistant or the AirPlay sender muted the device
     bool muted;
 };
 #endif
@@ -208,6 +210,22 @@ struct SendspinInfo {
     uint16_t delay_ms;
     // "482 913" while Music Assistant pairs, else empty
     char pairing_code[8];
+};
+#endif
+
+#if CONFIG_HC_AIRPLAY
+// The AirPlay receiver (components/airplay): Connected is a sender whose music does not play
+// here now (paused, or other music took over)
+enum class AirplayState : uint8_t { Off, Waiting, Connected, Playing };
+
+struct AirplayInfo {
+    AirplayState state;
+    bool enabled;
+    // the sender's address and what it says it is ("AirPlay/690.7.1")
+    char sender[16];
+    char client[48];
+    // the sender's remote control was found: the Player page's controls go to it
+    bool controls;
 };
 #endif
 
@@ -471,6 +489,12 @@ struct Backend {
     void (*set_sendspin)(bool enabled, bool unpaired);
     void (*sendspin_forget)();
     void (*player_switch_group)();
+#endif
+#if CONFIG_HC_AIRPLAY
+    // the AirPlay receiver: its state for the Sound page; on or off (stored later, like the
+    // other switches)
+    void (*airplay_info)(AirplayInfo &out);
+    void (*set_airplay)(bool enabled);
 #endif
 
     void (*device_info)(DeviceInfo &out);

@@ -18,6 +18,7 @@
 // to the speaker's at the speaker's rate. It needs Config::keep_running (the clock runs all the
 // time). For now only its level is read, while someone listens (mic_listen()).
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -155,27 +156,41 @@ bool media_spectrum(float *bands, size_t count);
 #endif
 
 #if CONFIG_HC_AUDIO_SYNC
-// A stream kept in step with a clock by another component (Sendspin, components/sendspin): 16 bit
-// mono PCM that component writes, played as the music. It replaces the player's file and the
-// player's next file replaces it; volume, spectrum and the Wi-Fi hold work as for a file; pause,
-// seek and stop of the player do nothing to it (its server controls it). An alarm or an
-// announcement plays over it while its audio of that time is dropped, so it stays in step.
+// A stream kept in step with a clock by another component (Sendspin, AirPlay): 16 bit mono PCM
+// that component writes, played as the music. It replaces the player's file and the player's next
+// file replaces it; volume, spectrum and the Wi-Fi hold work as for a file; pause, seek and stop of
+// the player do nothing to it (its server controls it). An alarm or an announcement plays over it
+// while its audio of that time is dropped, so it stays in step. One component's stream at a time:
+// the last one to start it owns it, the one before is told (SyncReplaced) and what it still writes
+// or stops does nothing.
 //
 // SyncPlayed: called on the audio task for every chunk handed to the DMA with the stream's frames
 // in it and the time (esp_timer_get_time()) the last of them will have left the DMA; the frames
 // dropped under a sound are reported the same way. Quick, any lock it takes short.
-// SyncReplaced: called on the audio task when the player's music took the stream's place.
+// SyncReplaced: called on the audio task when the player's music or another component's stream
+// took the stream's place.
 using SyncPlayed = void (*)(uint32_t frames, int64_t finish_us);
 using SyncReplaced = void (*)();
-// The stream plays from now on: what sync_write() queued and queues. false without audio.
-bool sync_start(SyncPlayed played, SyncReplaced replaced);
+// The component that writes the stream: one object of its own for as long as the program runs
+// (static); its address says whose the stream is.
+struct SyncOwner {
+    SyncPlayed played = nullptr;
+    SyncReplaced replaced = nullptr;
+    // its server's mute: the stream silent without ending it (sync_set_muted)
+    std::atomic<bool> muted{false};
+};
+// The owner's stream plays from now on: what sync_write() queued and queues (what another owner
+// left in the queue goes). false without audio.
+bool sync_start(SyncOwner &owner);
 // Queues up to `count` frames at `rate`, waiting up to `timeout_ms` for room: the frames taken. A
-// new rate waits until the frames at the old one have gone to the DMA. One writing task.
-size_t sync_write(const int16_t *samples, size_t count, uint32_t rate, uint32_t timeout_ms);
-// The stream ends; what is still queued is dropped.
-void sync_stop();
-// the stream silent without ending it (its server's mute)
-void sync_set_muted(bool muted);
+// new rate waits until the frames at the old one have gone to the DMA. One writing task. While
+// another owner's stream plays, or until the audio task took this owner's sync_start() (a few ms),
+// it takes nothing, after the wait a full queue would have made.
+size_t sync_write(SyncOwner &owner, const int16_t *samples, size_t count, uint32_t rate, uint32_t timeout_ms);
+// The owner's stream ends; what is still queued is dropped. Nothing while another's plays.
+void sync_stop(SyncOwner &owner);
+// the owner's stream silent without ending it (its server's mute), kept for its next start
+void sync_set_muted(SyncOwner &owner, bool muted);
 // the frames queued and not yet handed to the DMA, and the rate they are at (console)
 size_t sync_queued(uint32_t &rate);
 #endif

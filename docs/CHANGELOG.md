@@ -7,6 +7,14 @@ gone under Removed. Updated in the same commit as the change ([CLAUDE.md](../CLA
 
 ## Unreleased (0.1.0)
 
+### 2026-11-28
+
+Added
+
+* AirPlay receiver, AirPlay 1 (JC3248W535, JC4880P443C; Settings, Sound or the web Player page, off
+  by default): an iPhone, iPad or Mac plays on the panel. Console `airplay`, `/api/airplay`, backup
+  section `airplay`.
+
 ### 2026-11-25
 
 Added
@@ -700,8 +708,7 @@ Added
 * Camera test on the JC4880P443C: the picture of the CSI camera (an OV02C10) full screen over the
   dashboard (a tap hides it, console `camera` shows it again) and over the web server as
   `/api/camera.jpg` and `/api/camera.mjpg` (HTTP Basic auth, guest / password). New component
-  `camera` with esp_video (ISP, auto exposure) and the vendor demo's OV02C10 driver (Apache-2.0,
-  `components/camera/ov02c10`); JPEG from the P4's encoder. The web server takes extra routes
+  `camera` with esp_video (ISP, auto exposure) and the vendor demo's OV02C10 driver (`components/camera/ov02c10`); JPEG from the P4's encoder. The web server takes extra routes
   (`Config::add_routes`). Capture 30 fps, stream about 10 fps over Wi-Fi. Firmware 2.6 MB (was 1.9
   MB). A test, to be removed. Flashed on all three boards.
 * README: a picture of the dashboard on the JC4880P443C (`docs/ui/images/`).
@@ -954,7 +961,7 @@ Added
 * Alarm clock (`CONFIG_HC_AUDIO_ALARM`): Settings, Alarm (time on rollers, days, snooze, sound with
   preview), the alarm screen with Snooze and Stop, wakes the screen, at most 10 min;
   `core::alarm_due`/`minutes_until`/`days_text` with host tests (72 pass). Six AOSP alarm sounds
-  (Apache 2.0, `sounds/`, `tools/build_sounds.py`) in the file system image of boards with MP3
+  (`sounds/`, `tools/build_sounds.py`) in the file system image of boards with MP3
   (`tools/build_fs.py`).
 * Audio on the JC4880P443C: the ES8311 codec on the touch bus with `espressif/esp_codec_dev`
   (control only, I2S slave, MCLK 256 x rate on GPIO 13, amplifier GPIO 11), `board::AudioCodec` and

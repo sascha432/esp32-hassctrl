@@ -50,9 +50,9 @@ void apply_stored_volume();
 void apply_stored_mic();
 #endif
 
-#if CONFIG_HC_SENDSPIN
-// Music Assistant set the volume (components/sendspin): the device's volume follows and is stored
-// like one set on the device, without telling Music Assistant back.
+#if CONFIG_HC_SENDSPIN || CONFIG_HC_AIRPLAY
+// Music Assistant or an AirPlay sender set the volume (components/sendspin, components/airplay):
+// the device's volume follows and is stored like one set on the device, without telling them back.
 void follow_volume(uint8_t volume);
 #endif
 

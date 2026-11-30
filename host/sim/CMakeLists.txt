@@ -43,8 +43,10 @@ target_link_libraries(hc_ui PUBLIC lvgl hc_dashboard)
 # /utf-8: the sources are UTF-8; /permissive-: standard C++, like the firmware's compiler
 target_compile_options(hc_ui PRIVATE /W4 /permissive- /utf-8 /EHsc)
 # the SD card's rows, buttons and file manager (CONFIG_HC_SDCARD in the firmware), the player
-# (CONFIG_HC_UI_PLAYER) and Music Assistant's (CONFIG_HC_SENDSPIN), so their layout can be seen
-target_compile_definitions(hc_ui PUBLIC CONFIG_HC_SDCARD=1 CONFIG_HC_UI_PLAYER=1 CONFIG_HC_SENDSPIN=1)
+# (CONFIG_HC_UI_PLAYER), Music Assistant's (CONFIG_HC_SENDSPIN) and AirPlay's (CONFIG_HC_AIRPLAY), so
+# their layout can be seen
+target_compile_definitions(hc_ui PUBLIC CONFIG_HC_SDCARD=1 CONFIG_HC_UI_PLAYER=1 CONFIG_HC_SENDSPIN=1
+                                        CONFIG_HC_AIRPLAY=1)
 
 # ------------------------------------------------------------------------------------- the sim
 add_library(win32drv STATIC win32drv/win32drv.c)

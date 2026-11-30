@@ -479,6 +479,11 @@ def main() -> None:
     check(status in (401, 404), "GET /api/sendspin without login is refused", str(status))
     status, _, _ = c.request("POST", "/api/sendspin", form={"enabled": "0"})
     check(status in (401, 404, 405), "POST /api/sendspin without login is refused", str(status))
+    # the AirPlay receiver (CONFIG_HC_AIRPLAY; unknown path without it)
+    status, _, _ = c.request("GET", "/api/airplay")
+    check(status in (401, 404), "GET /api/airplay without login is refused", str(status))
+    status, _, _ = c.request("POST", "/api/airplay", form={"enabled": "0"})
+    check(status in (401, 404, 405), "POST /api/airplay without login is refused", str(status))
     status, answer, _ = c.request("POST", "/api/setup/user", form={"username": "intruder", "password": "12345678"})
     check(status == 403, "a second login cannot be created", f"{status} {answer}")
 
@@ -608,6 +613,20 @@ def main() -> None:
         check(status == 200 and again.get("enabled") == sendspin.get("enabled")
               and again.get("unpaired") == sendspin.get("unpaired"), "the refused requests changed nothing",
               f"{again.get('enabled')} {again.get('unpaired')}")
+
+    # the AirPlay receiver: read and a wrong value only, it is not switched
+    status, airplay, _ = c.request("GET", "/api/airplay")
+    if status == 404:
+        print("  (no AirPlay: /api/airplay skipped)")
+    else:
+        check(status == 200 and airplay.get("state") in ("off", "waiting", "connected", "playing")
+              and {"enabled", "sender", "client", "controls", "codec", "rate", "channels"} <= set(airplay),
+              "GET /api/airplay", f"{airplay.get('state')} '{airplay.get('sender')}'")
+        status, answer, _ = c.request("POST", "/api/airplay", form={"enabled": "yes"})
+        check(status == 400, "POST /api/airplay enabled yes is refused", f"{status} {answer.get('error', '')}")
+        status, again, _ = c.request("GET", "/api/airplay")
+        check(status == 200 and again.get("enabled") == airplay.get("enabled"), "the refused request changed nothing",
+              str(again.get("enabled")))
 
     conn = http.client.HTTPConnection(args.device, timeout=60)
     conn.request("GET", "/api/fs/files.zip", headers={"Cookie": c.cookie})

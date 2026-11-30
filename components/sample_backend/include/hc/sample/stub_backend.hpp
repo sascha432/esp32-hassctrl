@@ -48,6 +48,13 @@ enum class MusicAssistantSample : uint8_t { Off, Waiting, Pairing, NotPaired, Co
 void set_music_assistant(MusicAssistantSample sample);
 #endif
 
+#if CONFIG_HC_AIRPLAY
+// The AirPlay receiver of the sample data: its state on the Sound page, its track on the Player
+// page (Plays: an iPhone with its remote control; PlaysNoControls: a sender without one)
+enum class AirplaySample : uint8_t { Off, Waiting, Plays, PlaysNoControls };
+void set_airplay(AirplaySample sample);
+#endif
+
 const hc::ui::Backend &backend();
 
 // the scenario's Home Assistant is connected: the sample values arrive (sample_hass.cpp)

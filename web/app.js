@@ -887,9 +887,10 @@ const views = {
 
   // #if CONFIG_HC_UI_PLAYER
   // The media player of the device, as its Player page on the screen shows it (docs/ui/web/web-app.md
-  // section 4): what plays, the buttons, the volume and what comes next. The music starts on the device
-  // or comes from Music Assistant (Sendspin): then its group shows, the buttons control Music Assistant,
-  // and the card below switches Sendspin on and off (only where /api/sendspin answers).
+  // section 4): what plays, the buttons, the volume and what comes next. The music starts on the device,
+  // comes from Music Assistant (Sendspin: then its group shows and the buttons control Music Assistant)
+  // or from an AirPlay sender (the buttons go to its remote control). The cards below switch Sendspin
+  // and AirPlay on and off (only where /api/sendspin and /api/airplay answer).
   async player(page) {
     page.render(`<h1>Player</h1><div id="player">Loading ...</div>`);
     let p;
@@ -928,15 +929,15 @@ const views = {
           <button id="player-next" class="btn btn-outline-secondary" type="button" title="Next">${icons.next}</button>
           <button id="player-stop" class="btn btn-outline-secondary" type="button" title="Stop">${icons.stop}</button>
         </div>
-        <div class="d-flex justify-content-center gap-2 mb-3">
+        <div id="player-options" class="d-flex justify-content-center gap-2 mb-3">
           <button id="player-shuffle" class="btn btn-sm btn-outline-secondary" type="button">Shuffle</button>
           <button id="player-repeat" class="btn btn-sm btn-outline-secondary" type="button">Repeat</button>
           <button id="player-switch" class="btn btn-sm btn-outline-secondary" type="button" hidden>Switch group</button>
         </div>
         <label class="form-label" for="player-volume">Volume <span id="player-volume-value" class="text-body-secondary"></span></label>
         <input id="player-volume" type="range" class="form-range" min="0" max="100" aria-label="Volume">`) +
-      `<div id="player-next-card"></div>` + `<div id="player-ma"></div>` +
-      `<p class="small text-body-secondary">The music starts on the device (a media tile of the dashboard, the SD card's file manager) or comes from Music Assistant.</p>`;
+      `<div id="player-next-card"></div>` + `<div id="player-ma"></div>` + `<div id="player-airplay"></div>` +
+      `<p class="small text-body-secondary">The music starts on the device (a media tile of the dashboard, the SD card's file manager), comes from Music Assistant or from an AirPlay sender (an iPhone, iPad or Mac).</p>`;
     // a slider that is being moved is not set by the next answer
     const held = new Set();
     for (const id of ["player-seek", "player-volume"]) {
@@ -973,8 +974,11 @@ const views = {
       $("#player-title").textContent = loaded && p.title ? p.title : "Nothing queued";
       $("#player-tags").textContent = [p.artist, p.album].filter(Boolean).join(" \u00b7 ");
       const fromMa = p.source === "music_assistant";
-      $("#player-group").hidden = !fromMa;
-      $("#player-group").textContent = fromMa ? ["Music Assistant", p.group].filter(Boolean).join(" \u00b7 ") : "";
+      const fromAirplay = p.source === "airplay";
+      $("#player-group").hidden = !fromMa && !fromAirplay;
+      $("#player-group").textContent = fromMa ? ["Music Assistant", p.group].filter(Boolean).join(" \u00b7 ") : fromAirplay ? "AirPlay" : "";
+      // an AirPlay sender has no shuffle, repeat or groups
+      $("#player-options").classList.toggle("d-none", fromAirplay);
       $("#player-switch").hidden = !p.can_switch;
       $("#player-state").textContent = [loaded ? states[p.state] : "", p.count > 1 ? `${p.index + 1} of ${p.count}` : ""]
         .filter(Boolean).join(" \u00b7 ");
@@ -996,7 +1000,8 @@ const views = {
       $("#player-length").textContent = p.duration_ms ? clock(p.duration_ms) : "";
       if (!held.has("player-volume")) {
         $("#player-volume").value = p.volume;
-        $("#player-volume-value").textContent = p.muted ? `${p.volume}, muted by Music Assistant` : p.volume;
+        $("#player-volume-value").textContent = p.muted
+          ? `${p.volume}, muted by ${p.source === "airplay" ? "the sender" : "Music Assistant"}` : p.volume;
       }
       if (p.cover_serial !== coverSerial) {
         coverSerial = p.cover_serial;
@@ -1033,7 +1038,20 @@ const views = {
     } catch (e) {
       if (e.status !== 404) throw e;
     }
-    if (!ma) return;
+    if (ma) views.playerMusicAssistant(page, ma);
+
+    // the AirPlay receiver (docs/home-assistant/airplay.md): on or off, the sender that plays
+    let air = null;
+    try {
+      air = await api("/api/airplay");
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
+    if (air) views.playerAirplay(page, air);
+  },
+
+  // the Player page's card of Music Assistant's player (Sendspin)
+  playerMusicAssistant(page, ma) {
     const maStates = {
       off: "off", waiting: "waiting for Music Assistant", pairing: "pairing: the code is on the device's screen",
       not_paired: '<span class="text-danger">connected, not paired</span>', connected: "connected",
@@ -1077,6 +1095,37 @@ const views = {
     // a push that came while a switch had the focus is drawn when the focus leaves
     $("#player-ma").addEventListener("focusout", (event) => {
       if (!$("#player-ma").contains(event.relatedTarget)) setTimeout(() => drawMa(ma));
+    });
+  },
+
+  // the Player page's card of the AirPlay receiver
+  playerAirplay(page, air) {
+    const states = { off: "off", waiting: "waiting for a sender", connected: "connected, nothing plays here", playing: "playing" };
+    const drawAir = (s) => {
+      const box = $("#player-airplay");
+      if (!box || box.contains(document.activeElement)) return;
+      const stream = s.codec ? `${esc(s.codec)}, ${s.rate / 1000} kHz, ${s.channels === 1 ? "mono" : `${s.channels} channels`} (played mono)` : "none";
+      const session = s.state === "connected" || s.state === "playing";
+      box.innerHTML = card("AirPlay", `
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" role="switch" id="air-on" ${s.enabled ? "checked" : ""}>
+          <label class="form-check-label" for="air-on">AirPlay: play from an iPhone, iPad or Mac</label>
+        </div>
+        ${s.enabled ? facts([
+          ["State", states[s.state] || esc(s.state)],
+          ...(session ? [["Sender", [s.sender, s.client].filter(Boolean).map(esc).join(" \u00b7 ")],
+            ["Remote control", s.controls ? "found: the buttons above go to the sender" : "none: play, pause and next are on the sender"],
+            ["Stream", stream]] : []),
+        ]) : ""}
+        <p class="small text-body-secondary mt-3 mb-0">The device shows up in the AirPlay list of an iPhone, iPad or Mac on the network (AirPlay 1: one sender at a time, a new one takes over).</p>`);
+      $("#air-on").onchange = (event) => api("/api/airplay", { enabled: event.target.checked ? "1" : "0" })
+        .then(() => event.target.blur(), (e) => toast(e.message, "danger"));
+    };
+    drawAir(air);
+    page.live("/api/airplay", (state) => drawAir((air = state)));
+    // a push that came while the switch had the focus is drawn when the focus leaves
+    $("#player-airplay").addEventListener("focusout", (event) => {
+      if (!$("#player-airplay").contains(event.relatedTarget)) setTimeout(() => drawAir(air));
     });
   },
   // #endif

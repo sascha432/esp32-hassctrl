@@ -1,0 +1,14 @@
+menu "hassctrl AirPlay"
+
+config HC_AIRPLAY
+    bool "AirPlay receiver (AirPlay 1)"
+    depends on HC_UI_PLAYER
+    default y
+    select HC_AUDIO_SYNC
+    help
+        Plays what an iPhone, iPad, Mac or iTunes sends over AirPlay 1 (RAOP), with what plays
+        on the Player page and its controls (docs/architecture.md section 9.6, AirPlay). Off at
+        runtime until switched on in Settings, Sound or on the web Player page. AirPlay 2 is
+        not spoken.
+
+endmenu

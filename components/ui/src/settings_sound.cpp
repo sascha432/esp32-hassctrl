@@ -277,29 +277,8 @@ void mic_section(lv_obj_t *col)
         LV_EVENT_DELETE, nullptr);
 }
 
-#if CONFIG_HC_SENDSPIN
-// ------------------------------------------------------------------------- Music Assistant
-
-// what the section shows follows the player's state, checked this often
-constexpr uint32_t kSendspinMs = 1000;
-
-struct Sendspin {
-    lv_obj_t *enabled = nullptr;
-    lv_obj_t *unpaired_row = nullptr;
-    lv_obj_t *unpaired = nullptr;
-    lv_obj_t *server_row = nullptr;
-    lv_obj_t *group_row = nullptr;
-    lv_obj_t *delay_row = nullptr;
-    lv_obj_t *buttons = nullptr;
-    lv_obj_t *text = nullptr;
-    lv_timer_t *timer = nullptr;
-    char device[24] = {};
-    // what the rows show, so they change only when it does
-    SendspinInfo shown{};
-    bool first = true;
-};
-
-Sendspin g_ss;
+#if CONFIG_HC_SENDSPIN || CONFIG_HC_AIRPLAY
+// ------------------------------------------------------------- the sections of other players
 
 void set_visible(lv_obj_t *obj, bool visible)
 {
@@ -325,6 +304,31 @@ void row_text(lv_obj_t *row, const char *text, uint32_t color)
     t::line_text(value, text);
     lv_obj_set_style_text_color(value, t::color(color), 0);
 }
+#endif
+
+#if CONFIG_HC_SENDSPIN
+// ------------------------------------------------------------------------- Music Assistant
+
+// what the section shows follows the player's state, checked this often
+constexpr uint32_t kSendspinMs = 1000;
+
+struct Sendspin {
+    lv_obj_t *enabled = nullptr;
+    lv_obj_t *unpaired_row = nullptr;
+    lv_obj_t *unpaired = nullptr;
+    lv_obj_t *server_row = nullptr;
+    lv_obj_t *group_row = nullptr;
+    lv_obj_t *delay_row = nullptr;
+    lv_obj_t *buttons = nullptr;
+    lv_obj_t *text = nullptr;
+    lv_timer_t *timer = nullptr;
+    char device[24] = {};
+    // what the rows show, so they change only when it does
+    SendspinInfo shown{};
+    bool first = true;
+};
+
+Sendspin g_ss;
 
 // The rows of the state: off only the switch; on the unpaired switch, the server (or the code
 // while Music Assistant pairs: the alert strip, which shows it on the dashboard, is not seen in
@@ -470,6 +474,119 @@ void music_assistant_section(lv_obj_t *col)
 }
 #endif
 
+#if CONFIG_HC_AIRPLAY
+// ---------------------------------------------------------------------------------- AirPlay
+
+// what the section shows follows the receiver's state, checked this often
+constexpr uint32_t kAirplayMs = 1000;
+
+struct Airplay {
+    lv_obj_t *enabled = nullptr;
+    lv_obj_t *sender_row = nullptr;
+    lv_obj_t *text = nullptr;
+    lv_timer_t *timer = nullptr;
+    char device[24] = {};
+    // what the rows show, so they change only when it does
+    AirplayInfo shown{};
+    bool first = true;
+};
+
+Airplay g_ap;
+
+bool same(const AirplayInfo &a, const AirplayInfo &b)
+{
+    return a.state == b.state && a.enabled == b.enabled && a.controls == b.controls &&
+           std::strcmp(a.sender, b.sender) == 0 && std::strcmp(a.client, b.client) == 0;
+}
+
+// Off only the switch; on the sender (or "Waiting") and what the device is called in the
+// senders' AirPlay list.
+void airplay_show(const AirplayInfo &s)
+{
+    if (!g_ap.first && same(s, g_ap.shown)) {
+        return;
+    }
+    g_ap.first = false;
+    g_ap.shown = s;
+    set_switch(g_ap.enabled, s.enabled);
+    set_visible(g_ap.sender_row, s.enabled);
+    char value[64];
+    uint32_t color = t::kTextValue;
+    char text[320];
+    switch (s.state) {
+    case AirplayState::Off:
+        std::snprintf(value, sizeof(value), "Off");
+        std::snprintf(text, sizeof(text),
+                      "Plays what an iPhone, iPad or Mac sends over AirPlay. Off: the device is not in their "
+                      "AirPlay list.");
+        break;
+    case AirplayState::Waiting:
+        std::snprintf(value, sizeof(value), "Waiting");
+        color = t::kTextMuted;
+        std::snprintf(text, sizeof(text),
+                      "This device is %s in the AirPlay list of an iPhone, iPad or Mac on the network. One "
+                      "sender at a time; a new one takes over.",
+                      g_ap.device);
+        break;
+    case AirplayState::Connected:
+        std::snprintf(value, sizeof(value), "%s", s.sender);
+        std::snprintf(text, sizeof(text),
+                      "A sender is connected (%s); its music does not play here now: paused, or other "
+                      "music took over.",
+                      s.client[0] != 0 ? s.client : "AirPlay");
+        break;
+    case AirplayState::Playing:
+        std::snprintf(value, sizeof(value), "%s, plays", s.sender);
+        std::snprintf(text, sizeof(text), "The sender's music plays here (%s). %s", s.client[0] != 0 ? s.client : "AirPlay",
+                      s.controls ? "The Player page's controls go to it."
+                                 : "It has no remote control: play, pause and next are on the sender.");
+        break;
+    }
+    row_text(g_ap.sender_row, value, color);
+    lv_label_set_text(g_ap.text, text);
+}
+
+void airplay_update(lv_timer_t *)
+{
+    AirplayInfo s{};
+    backend().airplay_info(s);
+    airplay_show(s);
+}
+
+void airplay_section(lv_obj_t *col)
+{
+    if (backend().airplay_info == nullptr) {
+        return;
+    }
+    g_ap = {};
+    DeviceInfo device{};
+    backend().device_info(device);
+    std::snprintf(g_ap.device, sizeof(g_ap.device), "%s", device.name);
+    AirplayInfo s{};
+    backend().airplay_info(s);
+
+    section(col, "AirPlay");
+    lv_obj_t *row = t::row(col, "AirPlay", "", false, nullptr);
+    g_ap.enabled = t::toggle(row, s.enabled, [](lv_event_t *) {
+        backend().set_airplay(lv_obj_has_state(g_ap.enabled, LV_STATE_CHECKED));
+        // the switch shows what was asked; the rows follow the state with the next update
+        airplay_update(nullptr);
+    });
+    g_ap.sender_row = t::row(col, "Sender", "", false, nullptr);
+    g_ap.text = text_block(col, "");
+    airplay_show(s);
+
+    g_ap.timer = lv_timer_create(airplay_update, kAirplayMs, nullptr);
+    lv_obj_add_event_cb(
+        col,
+        [](lv_event_t *) {
+            lv_timer_del(g_ap.timer);
+            g_ap = {};
+        },
+        LV_EVENT_DELETE, nullptr);
+}
+#endif
+
 // the motor's switch, only with one
 void vibration_section(lv_obj_t *col)
 {
@@ -535,6 +652,9 @@ Built sound_page(lv_obj_t *content)
     text_block(col, "Touch sounds play at this volume, none at 0 %. The alarm always rings at full volume.");
 #if CONFIG_HC_SENDSPIN
     music_assistant_section(col);
+#endif
+#if CONFIG_HC_AIRPLAY
+    airplay_section(col);
 #endif
     mic_section(col);
     vibration_section(col);

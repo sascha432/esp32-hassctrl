@@ -29,6 +29,7 @@ add_library(cjson STATIC ${HC_CJSON}/cJSON.c)
 target_include_directories(cjson PUBLIC ${HC_CJSON})
 
 add_executable(hc_tests
+    tests/airplay_test.cpp
     tests/alarm_test.cpp
     tests/backup_test.cpp
     tests/check.cpp
@@ -44,6 +45,8 @@ add_executable(hc_tests
     tests/url_test.cpp
     tests/weather_test.cpp
     tests/yaml_test.cpp
+    ${HC_ROOT}/components/airplay/src/clock.cpp
+    ${HC_ROOT}/components/airplay/src/protocol.cpp
     ${HC_ROOT}/components/config/src/backup.cpp
     ${HC_ROOT}/components/config/src/export.cpp
     ${HC_ROOT}/components/config/src/import.cpp
@@ -83,6 +86,8 @@ add_executable(hc_tests
 )
 target_include_directories(hc_tests PRIVATE
     tests
+    # RAOP's text and clock (AirPlay), pure
+    ${HC_ROOT}/components/airplay/src
     # the ES8311's gain mapping, header only
     ${HC_ROOT}/components/board/boards/jc4880p443c
     # the I2S DMA timing of the Sendspin stream, header only

@@ -544,6 +544,6 @@ direct_dependencies:
 - joltwallet/littlefs
 - lvgl/lvgl
 - sendspin/sendspin-cpp
-manifest_hash: e231edfcb7f1b20854472e1557e0fc1a65fce9c2ef4018177b5f8cdbb910a701
+manifest_hash: 9e52666e476864387460d87bc91e98892375d2c86d3c08085732db789924549e
 target: esp32p4
 version: 3.0.0

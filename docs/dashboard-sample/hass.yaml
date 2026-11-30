@@ -22,8 +22,8 @@
 
 # ---------------------------------------------------------------------------------- settings
 # Besides the dashboard (`defaults`, `tiles`), this file may carry the settings sections of the
-# backup file (System page, Backup): `hass`, `network`, `display`, `sound`, `sendspin`, `alarm`,
-# `camera`, `time`, `webui`.
+# backup file (System page, Backup): `hass`, `network`, `display`, `sound`, `sendspin`, `airplay`,
+# `alarm`, `camera`, `time`, `webui`.
 # They are checked together with the dashboard, a problem in either refuses the whole import,
 # and applied after it. A section that is not here stays as it is, and so does a field that is
 # not in its section. The tokens and passwords below work in both files; an export never writes
@@ -142,6 +142,11 @@
 #sendspin:
 #  enabled: false           # on: Music Assistant finds the device on the network
 #  allow_unpaired: false    # any Music Assistant on the network may play without pairing
+
+# The AirPlay receiver (AirPlay 1), on boards with a speaker (JC3248W535, JC4880P443C): an iPhone,
+# iPad or Mac plays on the device; one sender at a time. Guide: docs/home-assistant/airplay.md.
+#airplay:
+#  enabled: false           # on: the device is in the senders' AirPlay list
 
 # The alarm clock, on boards with a speaker: up to 5 alarms. An import replaces the list; a
 # file with one alarm directly under `alarm:` (time, days ... before 2026-10-21) gives one alarm.

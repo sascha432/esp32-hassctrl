@@ -929,6 +929,7 @@ different major version on the two chips is a mismatch.
 | `audio` | I2S output to the board's amplifier, the volume, the touch sounds, MP3 files, the alarm sound and the music of the player with its spectrum and tags (section 9.6, `CONFIG_HC_AUDIO`) |
 | `player` | the media player's queue, independent of the screen: SD files, playlists and the media library, next, previous, shuffle, repeat (section 9.6, `CONFIG_HC_UI_PLAYER`) |
 | `sendspin` | Music Assistant's player over Sendspin with the library sendspin-cpp: pairing, the stream played through `audio::sync_*`, what plays, the controls, the mDNS service (section 9.6, Sendspin, `CONFIG_HC_SENDSPIN`) |
+| `airplay` | the AirPlay 1 receiver (RAOP), our own code after squeezelite-esp32's one: RTSP, the RSA challenge and key, RTP with lost packets asked again, ALAC, the sender's clock, the playout through `audio::sync_*`, metadata and cover, the sender's remote control (section 9.6, AirPlay, `CONFIG_HC_AIRPLAY`) |
 | `vibration` | a vibration motor on a GPIO: a pulse when a finger touches a tap target, a pattern while the alarm rings (section 9.7, `CONFIG_HC_VIBRATION`) |
 | `sdcard` | the microSD card: FAT at `/sd` on SDMMC slot 0, mounted at boot, format, list, delete, rename/move, a download from a URL onto it, WAV files, console `sd` (section 9.3, `CONFIG_HC_SDCARD`). `sdcard::Use` marks a file kept open by another task (the web server's download and upload): format refuses while one is held |
 | `camera` | the MIPI-CSI camera of the JC4880P443C: capture, its settings, the web stream (section 9.8, `CONFIG_HC_BOARD_HAS_CAMERA`) |
@@ -980,7 +981,7 @@ in the main firmware.
   of text lines and one QR code (no frame buffer, so it works for the SPI panels, the AXS15231B
   that only takes whole frames from the top and the DSI panel): the 8x8 font of
   `recovery/font8x8.inc` (from LVGL's unscii-8, `tools/gen_recovery_font.py`) and Nayuki's
-  `qrcodegen.c` (copied from LVGL, MIT). It shows the board, the firmware in flash, the Wi-Fi
+  `qrcodegen.c` (copied from LVGL). It shows the board, the firmware in flash, the Wi-Fi
   state and address, the hotspot name and password while it is on, and the QR code of
   the hotspot, which is always on in this app (`network::force_hotspot`, not stored) with its name and
   password and a QR code that joins it (the phone then opens the captive portal at
@@ -1035,7 +1036,7 @@ NS4168 amplifier (I2S in, no setup), the JC4880P443C an ES8311 codec with an amp
   `stop()` (nullptr when it did not answer: then main starts no audio). `main` passes them with
   the MCLK pin to `audio::Config`; the audio task calls `start()` whenever its channel starts or
   changes the rate (the clock is running then) and `stop()` before it stops it. The JC4880P443C's
-  ES8311 (`boards/jc4880p443c/es8311.cpp`) uses `espressif/esp_codec_dev` (Apache 2.0) for its
+  ES8311 (`boards/jc4880p443c/es8311.cpp`) uses `espressif/esp_codec_dev` for its
   control part only: I2S slave, MCLK 256 x the rate from the ESP32-P4, DAC at 0 dB, the volume in
   software as everywhere; the driver switches the amplifier (GPIO 11) with the output. The DAC's
   level is a board constant (`kDacDb`, 0 dB).
@@ -1082,8 +1083,7 @@ NS4168 amplifier (I2S in, no setup), the JC4880P443C an ES8311 codec with an amp
   the MP3 decoder registered. Chosen over `minimp3`: optimized for the ESP32-S3 and P4, and
   minimp3 decodes with its scratch (`mp3dec_scratch_t`, size not measured) on the stack, which
   has to be internal RAM here (the task reads files, and the flash cache is off while LittleFS
-  reads). License: "Espressif Modified
-  MIT", prebuilt libraries, allowed only on Espressif chips, which this firmware is. The ESP32-P4
+  reads). The library is prebuilt. The ESP32-P4
   has no audio decoder in hardware (its codecs are JPEG and H.264); this library has optimized
   builds for it.
   * The file is read 2 KB at a time with `open`/`read` (a `FILE` would add stdio's buffer in
@@ -1185,7 +1185,7 @@ NS4168 amplifier (I2S in, no setup), the JC4880P443C an ES8311 codec with an amp
 * **Sounds in the file system image**: `sounds/` of the repository goes to `/fs/sounds/` of
   boards built with `CONFIG_HC_AUDIO_MP3` (`tools/build_fs.py`; a device's own files outside
   `/www` and `/sounds` are kept). The alarm sounds `sounds/alarms/*.mp3` are six alarm sounds of
-  the Android Open Source Project (Apache License 2.0, `sounds/NOTICE`), converted by
+  the Android Open Source Project (`sounds/NOTICE`), converted by
   `tools/build_sounds.py` to mono 22.05 kHz 48 kbit/s MP3, 206 KB together.
 * **Alarm clock** (`CONFIG_HC_AUDIO_ALARM`): up to 5 alarms (`ui::Alarms`), each with its time,
   days (none: once, then it turns itself off), snooze time, sound and Vibrate switch, stored
@@ -1231,7 +1231,7 @@ NS4168 amplifier (I2S in, no setup), the JC4880P443C an ES8311 codec with an amp
 a player of Music Assistant, in step with its other speakers, with what plays and its controls.
 Guide: [home-assistant/music-assistant.md](home-assistant/music-assistant.md).
 
-* **Library**: `sendspin/sendspin-cpp` 0.10 of the Open Home Foundation (Apache-2.0) from the
+* **Library**: `sendspin/sendspin-cpp` 0.10 of the Open Home Foundation from the
   component registry, fetched for the main firmware of the S3 and P4 only (its rules in
   `components/sendspin/idf_component.yml`: its Kconfig selects `HTTPD_WS_SUPPORT`, which the
   recovery app keeps off for its size). It speaks Sendspin 1.0.0-rc1: Music Assistant connects to
@@ -1261,7 +1261,10 @@ Guide: [home-assistant/music-assistant.md](home-assistant/music-assistant.md).
   that waited got the buffer the DMA had just sent (the time of the I2S `on_sent` interrupt), which
   plays one ring of 8 buffers later (`dma_timing.hpp`, host test `dma_*`). The lead the server
   gives (`required_lead_time_ms`) covers the library's own plus the queue and the DMA (256 ms).
-  The delay of the amplifier or the DAC after the DMA is not added (not measured).
+  The delay of the amplifier or the DAC after the DMA is not added (not measured). The stream
+  has an owner (`audio::SyncOwner`, one static object per component, its callbacks and its mute):
+  the last component to start it owns it, the one before is told (`SyncReplaced`) and its later
+  writes, stop or mute do nothing to the new owner's stream.
 * **Rules**: the last one to start music wins. A stream from Music Assistant replaces the player's
   file (`main`: `player::stop()`); the player's next file replaces the stream, and the device
   leaves its group (`audio::SyncReplaced`, `client.leave()`; the group plays on elsewhere). The
@@ -1296,7 +1299,7 @@ Guide: [home-assistant/music-assistant.md](home-assistant/music-assistant.md).
   the P4.
 * **Screens**: the Player page shows Music Assistant's track while its stream plays here, or while
   Music Assistant has a track for the device and the device's own player has nothing loaded
-  (`ui_player::from_sendspin`): its cover (a 256x256 JPEG, decoded like a tag's), the group as a
+  (`main/ui_player.cpp` asks a table of sources, the device's own player last): its cover (a 256x256 JPEG, decoded like a tag's), the group as a
   chip, Switch group (Sendspin's `switch`: the next group that plays, then the device's own), the
   controls go to Music Assistant, a live stream greys the position out. "Music Assistant: ready"
   while nothing plays and Music Assistant could. Sound page: the section Music Assistant. Web:
@@ -1304,6 +1307,70 @@ Guide: [home-assistant/music-assistant.md](home-assistant/music-assistant.md).
 * **Console**: `sendspin [status|on|off|unpaired on|off|forget|leave|play|pause|stop|next|prev|
   switch|seek <s>|shuffle on|off|repeat off|all|one]`; status prints the clock filter's error,
   the frames played, the queue and the task's stack.
+
+**AirPlay** (`CONFIG_HC_AIRPLAY`, menu "hassctrl AirPlay", on by default with `HC_UI_PLAYER`: the
+JC3248W535 and the JC4880P443C; off at runtime until switched on): the device is an AirPlay 1
+receiver (RAOP) for an iPhone, iPad, Mac or iTunes. Guide:
+[home-assistant/airplay.md](home-assistant/airplay.md).
+
+* **AirPlay 1 only** (decided 2026-11-27). AirPlay 2 would let an iPhone group the panel with
+  HomePods, but it needs
+  binary plists, HomeKit pairing (SRP-6a with 3072 bits, Ed25519 signatures, which the libsodium
+  subset Sendspin brings does not have), PTP as the clock and an AAC buffer of 1 to 2 MB; in
+  AirPlay 2 mode iOS also sends no remote control (DACP), so the panel's buttons could not reach
+  the phone. A receiver announces one or the other, not both.
+* **Code**: `components/airplay`, this project's C++, ported from squeezelite-esp32's
+  `components/raop` (philippe44; the RTP part after James Laird's HairTunes). The receiver holds the AirPort Express's RSA key every AirPlay 1 receiver has (the senders
+  check it can answer their challenge with it). Pure parts with host tests
+  (`host/tests/airplay_test.cpp`): `protocol.cpp` (the RTSP head, the SDP of ANNOUNCE, Transport
+  and RTP-Info, SET_PARAMETER's volume, progress and DMAP, base64, the volume in dB) and
+  `clock.cpp` (NTP time, the sender's clock, the sync packets' anchor, the playout's correction).
+  `crypto.cpp`: PSA (mbedTLS 4) for the challenge (`PSA_ALG_RSA_PKCS1V15_SIGN_RAW`), the AES key
+  (`RSA_OAEP` with SHA-1) and the packets (AES-128-CBC, each from the session's IV, the rest after
+  the whole blocks in the clear). `dacp.cpp`: the sender's remote control, found by an
+  asynchronous mDNS query (`_dacp._tcp`, `iTunes_Ctrl_<DACP-ID>`), HTTP with `Active-Remote`.
+* **Tasks**: the component's task (8 KB stack in PSRAM: it writes no flash) runs the RTSP server
+  on TCP 5000 and its one session, exists only while AirPlay is on and announces `_raop._tcp` as
+  `<MAC>@<device name>` with shairport-sync's classic TXT record. A session's audio has a task of
+  its own while it lasts (4 KB stack in PSRAM, priority 5): the three UDP sockets (audio, control,
+  timing), the packets decrypted, decoded (ALAC by `esp_audio_codec`, or L16) and mixed to mono
+  into a ring in PSRAM by sequence number (4 s, 512 packets of 352 frames, 360 KB), a lost packet
+  asked for again after 250 ms, up to 4 times. A new sender takes over; settings in NVS
+  namespace `airplay` through `set_blob_later`.
+* **Clock and playout**: the sender's clock from the timing exchange (the newest answer within
+  2 ms of the shortest round trip of the last 8; one every 250 ms until it has them, then every
+  2 s; the music starts only after 3, since an early slow answer moves the clock by half its wait
+  when a quick one replaces it); a sender whose timing port does not answer is timed by its sync
+  packets' arrival. A sync packet says which frame plays at which of its times (its latency plus
+  the 11025 frames every receiver adds, 2 s for iTunes). The playout writes up to 46 ms ahead into
+  `audio::sync_write` and predicts when the next frame plays from the audio task's reports (when a
+  frame leaves the DMA); at a start it writes silence until the reports are those of a full DMA
+  ring, then exactly the silence still missing, so the first frame plays at its time. Then within
+  0.5 ms nothing is corrected, beyond it one frame more or less per chunk, beyond 20 ms silence or
+  frames skipped at once.
+* **Rules**: the last one to start music wins. AirPlay's stream stops the device's own player
+  (`main`) and takes `audio::sync_*` from Sendspin (the audio component tells it); other music
+  makes the audio component tell AirPlay, which asks the sender to pause (DACP), or ends the
+  session when the sender has no remote control or plays on for 3 s. FLUSH (the sender paused)
+  ends the audio's stream until the next packets; an alarm or a sound plays over it as over
+  Sendspin's. An update ends the session.
+* **Volume**: the sender's -30 to 0 dB are its slider, 0 to 100 % of the device's volume
+  (`ui_sound::follow_volume`); -144 is its mute (the stream silent, the volume kept). The
+  device's volume goes to the sender (`dmcp.device-volume`) unless it came from it.
+* **Screens**: the Player page shows AirPlay's track while its music plays (or while a sender has
+  a paused track and the device's own player has nothing loaded), its cover (JPEG or PNG from
+  SET_PARAMETER), the chip "AirPlay"; the controls go to the sender, the position card is grey (no
+  seek), Shuffle and Repeat are hidden. `main/ui_player.cpp` asks a table of sources in the order
+  AirPlay, Music Assistant, the device's own player. Sound page: the section AirPlay. Web:
+  `/api/airplay` and the Player page's card. Backup section `airplay:` (enabled).
+* **What it costs** (JC3248W535, 2026-11-28): 42 KB of flash for the component and the ALAC
+  decoder (45 KB with its screens and web parts). Internal RAM with Sendspin on: 49 KB free before,
+  48 KB with AirPlay compiled in but off (static data, 7 more lwIP sockets), 48 KB on and waiting,
+  47 KB while it plays. PSRAM about 390 KB while a session plays (the ring, the buffers, the two
+  stacks). `CONFIG_LWIP_MAX_SOCKETS` 37 on the S3 and the P4 (`hc::airplay::kSockets` 7 in the web
+  server's budget), the web server's live topics 10.
+* **Console**: `airplay [status|on|off|leave|play|pause|toggle|next|prev|stop]`; status prints the
+  sender, the stream, the clock's round trip, the playout's error, the packets and the audio.
 
 **Microphone** (`CONFIG_HC_MIC`, menu "hassctrl audio", on by default where the board selects
 `HC_BOARD_HAS_MIC`; the JC4880P443C): the ES8311's ADC with the analog MEMS microphone
@@ -1466,8 +1533,7 @@ it the component has no sources and the Backend entries are nullptr.
 
 * **Capture**: `esp_video` (V4L2) with the CSI controller and the ISP, which turns the sensor's
   RAW10 into RGB565 (1288x728, 30 fps), and esp_ipa's exposure, white balance and colour control
-  with the OV02C10's tuning. The sensor driver is the vendor demo's (`components/camera/ov02c10`,
-  Apache-2.0, its README lists the changes). A task on core 0 (the CSI's DMA interrupt shares the
+  with the OV02C10's tuning. The sensor driver is the vendor demo's (`components/camera/ov02c10` (its README lists the changes). A task on core 0 (the CSI's DMA interrupt shares the
   DW-GDMA interrupt group with the display's DPI channel, created on core 0) runs while someone
   holds the capture (`acquire` / `release`): three buffers, the newest frame kept dequeued so
   readers use it where the ISP wrote it. A frame that does not come for 1 s starts the capture
@@ -1529,7 +1595,7 @@ esp32-hassctrl/
                  stub Backend with the scenarios, lv_conf.h, the Windows driver; python tools/sim.py;
                  gestures/ the dashboard of tools/test_gestures.py
   web/                           the web UI (index.html, app.js, dashboard.js, icons.svg)
-  sounds/                        the alarm sounds (MP3, AOSP, Apache 2.0, NOTICE)
+  sounds/                        the alarm sounds (MP3, AOSP, NOTICE)
   tools/
     build.py, build_fs.py, update.py   firmware, file system image, update over the network
     build_web.py                       the web files for one firmware (board-only pages left out, Bootstrap purged, minified)

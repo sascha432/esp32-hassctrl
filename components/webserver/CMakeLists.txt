@@ -6,7 +6,8 @@ if(CONFIG_HC_SDCARD)
     list(APPEND srcs "src/api_sd.cpp")
 endif()
 if(CONFIG_HC_WEB_FIRMWARE_ROUTES)
-    list(APPEND srcs "src/api_backup.cpp"
+    list(APPEND srcs "src/api_airplay.cpp"
+                     "src/api_backup.cpp"
                      "src/api_camera.cpp"
                      "src/api_dashboard.cpp"
                      "src/api_hass.cpp"
