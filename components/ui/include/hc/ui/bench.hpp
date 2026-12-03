@@ -5,7 +5,8 @@
 // clocks ticking, the alert strip, the pending runner, the turned screen), each timed per frame
 // with the time of the refresh, the time spent flushing and the pixels. The results are lines of
 // JSON. Made for the benchmark dashboard (bench/dashboard) on the sample backend; another dashboard
-// gives numbers that cannot be compared. Plain LVGL: the firmware and the Windows version run it.
+// gives numbers that cannot be compared. Plain LVGL: the firmware (only with CONFIG_HC_BENCH,
+// components/bench_mode) and the Windows version run it.
 
 #include <cstddef>
 #include <cstdint>

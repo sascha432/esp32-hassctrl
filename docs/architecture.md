@@ -23,7 +23,7 @@ reference, its code was not carried over.
 * Screens are designed in the Windows version of the UI (`host/sim`, `tools/sim.py`) and then
   tested on the boards. The Windows version only shows the GUI: no network and no Home
   Assistant; the entity states come from a sample backend (`components/sample_backend`, also the
-  firmware's benchmark mode), and a tap or drag changes them, so pages,
+  firmware's benchmark mode in a build with `CONFIG_HC_BENCH`), and a tap or drag changes them, so pages,
   panels and controls can be clicked through. LVGL 8.4 with LVGL's Windows driver, the window
   sizes of the boards (480x320, 320x480, 480x800), a key to rotate.
 * Adding a board touches one board directory and one Kconfig choice, nothing else (section 8).
@@ -52,7 +52,9 @@ as one, section 9.6), battery operation (deep sleep; cancelled 2026-10-11).
   board's defaults file. `tools/build.py` passes the layers and the target; see the README for the
   commands. The layers, a later one wins: `sdkconfig.defaults`, `boards/<board>/sdkconfig.defaults`,
   `sdkconfig.<app>`, then the `sdkconfig.defaults` of a variant (section 8, "Variants") when the
-  build is for one (`<board>.<variant>`, build directory `build/<board>.<variant>/<app>`).
+  build is for one (`<board>.<variant>`, build directory `build/<board>.<variant>/<app>`), last
+  `sdkconfig.bench` with `--bench` (the rendering benchmark, `CONFIG_HC_BENCH`, off in every board;
+  build directory `build/<board>/main-bench`).
 * One ESP-IDF project builds both applications: `HC_APP=main` or `HC_APP=recovery` excludes the
   other application's top-level component (section 9.5). The version is `PROJECT_VER` in the root
   `CMakeLists.txt`; the build time is the app descriptor's `__DATE__`/`__TIME__`, which the root
@@ -121,7 +123,7 @@ agents.
 
 The other components (`light_sensor`, `orientation`, `touch_input`, `frame_display`, `ota`,
 `audio`, `player`, `sendspin`, `vibration`, `camera`, `relay`, `motion`, `logbuf`, `devconsole`,
-`uidebug`, `esp_driver_ppa`) are listed in section 9.4.
+`uidebug`, `bench_mode`, `sample_backend`, `esp_driver_ppa`) are listed in section 9.4.
 
 Rules:
 
@@ -564,9 +566,9 @@ LVGL task's stack. It is not an option for these boards, and the code for it was
   not an `lv_meter`: the same look, and a tick redraws only the strips of the hands that moved.
 * Byte swapping for SPI panels is `CONFIG_LV_COLOR_16_SWAP` in the board's defaults file. The
   board states the need (`Info::swap_bytes`) and `main` checks that the configuration agrees.
-* Changes that may cost render time are measured with `tools/bench.py` before they stay, on the
-  JC3248W535 or the P4: the WT32's times move by 20 to 30 % between builds of the same code
-  ([benchmark.md](benchmark.md) section 6).
+* Changes that may cost render time are measured with `tools/bench.py` before they stay, on a
+  `tools/build.py <board> --bench` build of the JC3248W535 or the P4: the WT32's times move by 20
+  to 30 % between builds of the same code ([benchmark.md](benchmark.md) section 6).
 
 ---
 
@@ -948,6 +950,8 @@ different major version on the two chips is a mismatch.
 | `frame_display` | the LVGL display of a panel that takes whole frames only (the AXS15231B, section 8) |
 | `logbuf` | the log in a ring buffer for the web UI's log page |
 | `uidebug` | screenshots of the screen and `lv_layer_top` as run-length encoded RGB565 over the serial console (`tools/screenshot.py`; two `lv_snapshot`s blended, an alpha of `LV_OPA_MAX` or more counts as opaque as on the panel), and a virtual pointer as a second `lv_indev` for `tap`, `press`, `release` and `swipe` in `devconsole`. Removable, not over the network |
+| `bench_mode` | the rendering benchmark's boot ([benchmark.md](benchmark.md)): `bench start` restarts into the screens on the sample backend with the benchmark dashboard built in, `bench run` runs the scenes of `ui` (`hc/ui/bench.hpp`). Only with `CONFIG_HC_BENCH` (needs `CONFIG_HC_DEV_CONSOLE`, off in every board, `tools/build.py <board> --bench`): without it this component and `sample_backend` have no sources, `ui` leaves out `bench.cpp` and `main` its calls, so a normal firmware holds no benchmark code (about 90 KB of flash and 1.5 KB of internal RAM: 91.5 KB on the JC3248W535, 90 KB on the JC4880P443C's hallway variant) |
+| `sample_backend` | made-up states for every entity and a `hc::ui::Backend` without a network: the Windows version runs on it (`host/sim` builds its files), the firmware only in benchmark mode (`CONFIG_HC_BENCH`) |
 | `relay` | up to four relays on GPIOs, switched by Home Assistant entities found by the device's name (section 9.7a) |
 | `motion` | a motion sensor on a GPIO, reported to a Home Assistant helper, and wake on motion (section 9.7b) |
 | `esp_driver_ppa` | replaces ESP-IDF's PPA driver with a fix for the ESP32-P4's silicon bug DIG-734 (its README: the numbers, the diff to check after an IDF update, when to drop it); the build of the P4 stops if `ppa_srm.c` lacks the patch or differs from the IDF's file by more |
@@ -1583,13 +1587,13 @@ esp32-hassctrl/
   CMakeLists.txt                 ESP-IDF project
   sdkconfig.defaults             shared Kconfig defaults
   sdkconfig.main, sdkconfig.recovery (+ .esp32, .esp32p4)   per application and target
+  sdkconfig.bench                the last layer of tools/build.py --bench (CONFIG_HC_BENCH)
   bench/                         the benchmark dashboard and its version (docs/benchmark.md)
   partitions/                    4mb.csv, 16mb.csv
   boards/<name>/sdkconfig.defaults   target, flash, PSRAM, board choice
   boards/<name>/variants/<variant>/  one unit's add-ons: hc_board_variant.hpp, sdkconfig.defaults
   boards/jc4880p443c/c6/         ESP-IDF project of the board's ESP32-C6 (esp_hosted coprocessor)
-  main/                          app_main and the wiring: ui_backend, ui_sound, backup, camera_preview,
-                                 bench_mode (the benchmark's boot)
+  main/                          app_main and the wiring: ui_backend, ui_sound, backup, camera_preview
   recovery/                      the recovery app (section 9.5): its own app_main, same components
   components/
     <name>/      include/hc/<name>/*.hpp  src/   one per component of sections 3 and 9.4

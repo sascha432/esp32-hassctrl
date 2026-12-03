@@ -64,10 +64,12 @@
 #include "hc/ui/test_screen.hpp"
 #endif
 #include "hc/uidebug/uidebug.hpp"
+#if CONFIG_HC_BENCH
+#include "hc/bench_mode/bench_mode.hpp"
+#endif
 #include "hc/webserver/webserver.hpp"
 #include "soc/soc_caps.h"
 #include "backup.hpp"
-#include "bench_mode.hpp"
 #include "ui_backend.hpp"
 #include "ui_player.hpp"
 #include "ui_sound.hpp"
@@ -625,10 +627,15 @@ extern "C" void app_main()
     ESP_LOGI(kTag, "board %s%s%s, panel %ux%u, touch %s", board.name, board.variant != nullptr ? " variant " : "",
              board.variant != nullptr ? board.variant : "", board.width, board.height, board.has_touch ? "yes" : "no");
 
+#if CONFIG_HC_BENCH
     // benchmark mode (docs/benchmark.md): the screens on sample data, no network, the screen not
     // turned by the sensor
-    const bool bench = bench_mode::active();
-    const hc::ui::Backend &backend = bench ? bench_mode::backend() : ui_backend();
+    const bool bench = hc::bench_mode::active();
+    const hc::ui::Backend &backend = bench ? hc::bench_mode::backend() : ui_backend();
+#else
+    constexpr bool bench = false;
+    const hc::ui::Backend &backend = ui_backend();
+#endif
 
     hc::board::Handles handles{};
     lv_disp_t *disp = nullptr;
@@ -790,7 +797,9 @@ extern "C" void app_main()
 #if CONFIG_HC_SDCARD
     hc::sdcard::register_console();
 #endif
-    bench_mode::register_console(disp);
+#if CONFIG_HC_BENCH
+    hc::bench_mode::register_console(disp);
+#endif
     hc::devconsole::ready();
 #endif
 }

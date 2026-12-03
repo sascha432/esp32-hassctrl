@@ -14,6 +14,11 @@ Added
 * Console `wifi dhcp off|on` and `tools/test_wifi.py`: a router that hands out no address (or a
   block at the real DHCP server), and reconnects in a row.
 
+Changed
+
+* The rendering benchmark is a build option, off for every board (`CONFIG_HC_BENCH`,
+  `tools/build.py <board> --bench`): a normal firmware no longer carries its code and sample data.
+
 Fixed
 
 * Wi-Fi no longer stays at "connecting" when the router lets the device in but hands out no

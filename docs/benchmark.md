@@ -9,14 +9,22 @@ LVGL 9 (section 7). The result files are in [benchmarks/](benchmarks/).
 
 ```powershell
 . C:\Espressif\tools\Microsoft.v6.1.PowerShell_profile.ps1 | Out-Null
+python tools/build.py wt32_sc01 --bench -p COM9 flash
 python tools/bench.py wt32_sc01 -p COM9 --runs 3 --label lvgl8.4
 python tools/bench.py jc4880p443c -p COM11 --runs 3 --label my-change
 python tools/bench.py --compare docs/benchmarks/wt32_sc01-lvgl8.4.json docs/benchmarks/wt32_sc01-my-change.json
+python tools/build.py wt32_sc01 -p COM9 flash
 ```
 
-* The board needs the firmware of the commit to measure and the development console
-  (`CONFIG_HC_DEV_CONSOLE`). `<board>` is the name given to `tools/build.py` (variant included);
-  it names the result file and the build directory the firmware size is read from.
+* The board needs the firmware of the commit to measure, built with the benchmark:
+  `tools/build.py <board> --bench` adds the layer `sdkconfig.bench` (`CONFIG_HC_BENCH=y`) and
+  builds in `build/<board>/main-bench`. No board has the benchmark by default, so a normal
+  firmware holds none of its code (benchmark mode, scenes, sample backend, benchmark dashboard).
+  It also needs the development console (`CONFIG_HC_DEV_CONSOLE`), which the kitchen and hallway
+  variants of the JC4880P443C leave out. `bench.py` stops with the build command when the
+  firmware on the board has no `bench` command; the last line above puts the normal firmware back.
+* `<board>` is the name given to `tools/build.py` (variant included); it names the result file and
+  the build directory the firmware size is read from (`build/<board>/main-bench`).
 * A pass takes about three minutes: the restart, about 25 s for the boot and the sample values, two
   minutes of scenes, the output. Three passes (`--runs 3`, the default) give the medians; a pass
   whose output arrives incomplete (a line lost on the serial port, a board still booting) is
@@ -32,7 +40,7 @@ python tools/bench.py --compare docs/benchmarks/wt32_sc01-lvgl8.4.json docs/benc
 
 ## 2. Benchmark mode
 
-The console command `bench start` restarts the board into benchmark mode (`main/bench_mode.cpp`,
+The console command `bench start` restarts the board into benchmark mode (`components/bench_mode`,
 a flag in RTC memory that only a software restart keeps; the boot after it is a normal one again).
 In that boot:
 
@@ -129,7 +137,8 @@ time of a scene differed between the runs.
   within 1 % over its runs, `wt32_sc01-check-same.json` repeated one of them), and every scene moved
   together. A difference under about 30 % between two WT32 builds says nothing about the code;
   measure such a change on the JC3248W535 or the P4, which do not show it (31.4 and 31.4 ms on two
-  P4 builds, 50.7 and 51.2 ms on two JC3248W535 builds).
+  P4 builds, 50.7 and 51.2 ms on two JC3248W535 builds). The `--bench` build is such a build too:
+  its code sits elsewhere than in the normal firmware, which has no benchmark (since 2026-12-03).
 
 * **Flash and PSRAM speeds** of the boards, which the cache misses pay for:
 

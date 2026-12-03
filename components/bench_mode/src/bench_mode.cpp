@@ -1,4 +1,4 @@
-#include "bench_mode.hpp"
+#include "hc/bench_mode/bench_mode.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -25,11 +25,11 @@
 #include "hc/uidebug/uidebug.hpp"
 #include "sdkconfig.h"
 
-// bench/dashboard/hass.yaml and bench/VERSION, built in (main/CMakeLists.txt), each ending in a 0
+// bench/dashboard/hass.yaml and bench/VERSION, built in (components/bench_mode/CMakeLists.txt), each ending in a 0
 extern const char kDashboardYaml[] asm("_binary_hass_yaml_start");
 extern const char kBenchVersion[] asm("_binary_VERSION_start");
 
-namespace bench_mode {
+namespace hc::bench_mode {
 
 namespace {
 
@@ -229,4 +229,4 @@ void register_console(lv_disp_t *disp)
     esp_console_cmd_register(&command);
 }
 
-} // namespace bench_mode
+} // namespace hc::bench_mode

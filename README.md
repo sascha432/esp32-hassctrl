@@ -114,6 +114,7 @@ new boards: [docs/adding-a-board.md](docs/adding-a-board.md), Home Assistant set
   sensor calibration, config); the board in the repository is the example.
 - A rendering benchmark on a fixed dashboard and sample data, run over the serial console, the
   same on every board ([docs/benchmark.md](docs/benchmark.md)); it measured LVGL 9 against 8.4.
+  A build option (`build.py --bench`), off for every board: a normal firmware has none of it.
 
 ## Supported hardware
 
@@ -146,6 +147,7 @@ python tools/build.py wt32_sc01                      # build the main firmware
 python tools/build.py wt32_sc01 --app recovery       # build the recovery app
 python tools/build.py wt32_sc01 menuconfig           # configure one board and app
 python tools/build.py wt32_sc01.kitchen              # the variant "kitchen" of the board
+python tools/build.py wt32_sc01 --bench              # with the rendering benchmark (build/wt32_sc01/main-bench)
 ```
 
 ## Boards
@@ -190,7 +192,7 @@ python tools/host_test.py config_      # only the tests whose name contains "con
 The Windows version of the UI (`host/sim/`) runs the screens of `components/ui` in a window, for
 the design review: LVGL 8.4 with the firmware's settings, the same fonts and text widths, the mouse
 as the finger. It shows only the GUI. The data comes from a stub of `hc::ui::Backend`
-(`components/sample_backend`, which the firmware's benchmark mode uses as well) with sample
+(`components/sample_backend`, which the firmware's benchmark mode uses as well, in a `--bench` build) with sample
 states ("scenarios": connected, no network, hotspot on, Home Assistant token rejected, ...), and
 a tap changes them (a network is forgotten, a connect succeeds or fails). The dashboard shows
 the dashboard file with sample values made up from the entities' domains and names; a tap on a
@@ -260,7 +262,7 @@ python tools/build_fs.py wt32_sc01 -p COM9
 The ports of the developer's boards: WT32-SC01 COM9, JC3248W535 COM10, JC4880P443C COM11 (the hallway unit `jc4880p443c.hallway` COM15),
 TTGO T4 COM13. `python tools/screenshot.py COM9 out.png` takes a screenshot of a running board
 over the serial console, `python tools/bench.py wt32_sc01 -p COM9` runs the rendering benchmark
-([docs/benchmark.md](docs/benchmark.md)), `python tools/test_wifi.py -p COM10` checks that a
+on a firmware flashed with `--bench` ([docs/benchmark.md](docs/benchmark.md)), `python tools/test_wifi.py -p COM10` checks that a
 Wi-Fi attempt without an address is given up and retried (the connection drops for a minute or two),
 `--reconnects 20` that 20 reconnects in a row come back on the same network.
 

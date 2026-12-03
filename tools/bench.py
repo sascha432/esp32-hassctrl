@@ -10,8 +10,10 @@ device restarts into its normal mode; nothing on it was changed. The medians of 
 docs/benchmarks/<board>[.<variant>]-<label>.json. --compare prints two results side by side;
 results of another benchmark version are refused.
 
-Needs the development console (CONFIG_HC_DEV_CONSOLE) and pyserial (part of the ESP-IDF Python
-environment). The port is opened with DTR and RTS released, so opening it does not reset the board.
+Needs a firmware with the benchmark, which no board has by default (CONFIG_HC_BENCH):
+python tools/build.py <board> --bench -p COMx flash. Its size is read from build/<board>/main-bench.
+Needs pyserial (part of the ESP-IDF Python environment). The port is opened with DTR and RTS
+released, so opening it does not reset the board.
 """
 
 import argparse
@@ -97,6 +99,22 @@ class Console:
         raise TimeoutError(f"none of {markers} within {timeout:.0f} s")
 
 
+def check_firmware(con: Console, board: str) -> None:
+    """Stops with the build command when the firmware on the board has no benchmark."""
+    # a board that is still booting (just flashed, just restarted) misses the first command
+    for attempt in range(6):
+        con.send("bench")
+        try:
+            marker, _ = con.read_until(("benchmark mode o", "Unrecognized command"), 10)
+            break
+        except TimeoutError:
+            if attempt == 5:
+                raise
+    if marker == "Unrecognized command":
+        sys.exit(f"the firmware on {con.port} has no benchmark (CONFIG_HC_BENCH): "
+                 f"python tools/build.py {board} --bench -p {con.port} flash")
+
+
 def one_run(con: Console) -> list[dict]:
     # a board that is still booting (just flashed, just restarted) misses the first command
     for attempt in range(6):
@@ -166,6 +184,7 @@ def git_state() -> str:
 def run(args) -> None:
     con = Console(args.port)
     con.open()
+    check_firmware(con, args.board)
     runs = []
     try:
         failures = 0
@@ -188,7 +207,7 @@ def run(args) -> None:
             pass
         con.close()
     result = median_of(runs)
-    binary = ROOT / "build" / args.board / "main" / "hassctrl.bin"
+    binary = ROOT / "build" / args.board / "main-bench" / "hassctrl.bin"
     result["meta"] = {"board": args.board, "label": args.label, "runs": args.runs, "git": git_state(),
                       "date": time.strftime("%Y-%m-%d %H:%M"),
                       "firmware_bytes": binary.stat().st_size if binary.exists() else None}

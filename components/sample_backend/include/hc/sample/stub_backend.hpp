@@ -2,7 +2,7 @@
 
 // A Backend of sample data instead of the network, Home Assistant and the board: the Windows
 // version of the UI (docs/architecture.md section 1) runs on it, and the firmware in benchmark mode
-// (docs/benchmark.md). Taps in the UI change this data (a network is forgotten, the hotspot turns
+// (docs/benchmark.md; only built with CONFIG_HC_BENCH). Taps in the UI change this data (a network is forgotten, the hotspot turns
 // on, a connect succeeds or fails after a moment), so every page and control can be clicked
 // through. Time is LVGL's tick, so the headless runs of the simulator can skip ahead.
 

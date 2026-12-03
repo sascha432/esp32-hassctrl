@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build, flash and monitor one board and one application with idf.py.
 
-    python tools/build.py <board>[.<variant>] [--app main|recovery] [idf.py actions and options ...]
+    python tools/build.py <board>[.<variant>] [--app main|recovery] [--bench] [idf.py actions and options ...]
 
 Examples:
     python tools/build.py wt32_sc01                          build the main firmware
@@ -12,6 +12,8 @@ Examples:
     python tools/build.py wt32_sc01 menuconfig
     python tools/build.py wt32_sc01.kitchen -p COM9 flash    the variant "kitchen" of the board:
                                                              boards/wt32_sc01/variants/kitchen/
+    python tools/build.py wt32_sc01 --bench -p COM9 flash    main firmware with the rendering
+                                                             benchmark, for tools/bench.py
 
 Run it in a terminal prepared with the ESP-IDF activation script (EIM:
 C:\\Espressif\\tools\\Microsoft.v6.1.PowerShell_profile.ps1).
@@ -26,6 +28,10 @@ A variant of a board (docs/adding-a-board.md "Variants"): one unit's add-ons as 
 directory boards/<board>/variants/<variant>/ with hc_board_variant.hpp (the changes
 to the board's Info) and, if wanted, one more sdkconfig.defaults, the last layer. It builds in
 build/<board>.<variant>/<app>.
+
+--bench builds the main firmware with the rendering benchmark (docs/benchmark.md, CONFIG_HC_BENCH,
+off in every board): the layer sdkconfig.bench comes last, the build directory is
+build/<board>/main-bench, so the normal build stays as it is.
 
 Flashing the main firmware is different from a plain `idf.py flash`: idf.py writes the app to the
 factory partition, which holds the recovery app. This script writes the main firmware to ota_0
@@ -115,6 +121,11 @@ def main() -> None:
         args = args[2:]
     if app not in APPS:
         fail(f"--app must be one of {', '.join(APPS)}")
+    bench = "--bench" in args
+    if bench:
+        args = [a for a in args if a != "--bench"]
+        if app != "main":
+            fail("--bench builds the main firmware only")
 
     if "IDF_PATH" not in os.environ:
         fail("IDF_PATH is not set, run the ESP-IDF activation script first")
@@ -139,8 +150,10 @@ def main() -> None:
         layers.append(app_layer)
     if variant_dir is not None and (variant_dir / "sdkconfig.defaults").is_file():
         layers.append(variant_dir / "sdkconfig.defaults")
+    if bench:
+        layers.append(ROOT / "sdkconfig.bench")
 
-    build_dir = ROOT / "build" / name / app
+    build_dir = ROOT / "build" / name / (f"{app}-bench" if bench else app)
 
     # ESP-IDF applies the defaults only when it creates the sdkconfig, so a changed layer would be
     # ignored by an existing build directory. The sdkconfig is regenerated instead; menuconfig

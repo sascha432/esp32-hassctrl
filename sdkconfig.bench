@@ -1,0 +1,2 @@
+# with CONFIG_HC_BENCH: the rendering benchmark (docs/benchmark.md), for tools/build.py --bench
+CONFIG_HC_BENCH=y

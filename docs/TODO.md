@@ -2304,6 +2304,13 @@ JC4880P443C; what is left of the bring-up is listed in the "Step" sections above
         on the sample backend (moved from `host/sim` to `components/sample_backend`), benchmark
         mode (`bench start`, `bench run`), `tools/bench.py`, 34 scenes; results of all three boards
         in `docs/benchmarks/`.
+  - [x] A build option since 2026-12-03 (your decision): `CONFIG_HC_BENCH` (`components/bench_mode`),
+        off for every board, `tools/build.py <board> --bench`. A normal firmware has none of the
+        benchmark (mode, scenes, sample backend, dashboard): JC3248W535 91.5 KB smaller, the hallway
+        variant 90 KB (it had the mode and the sample backend without the console). Checked on
+        the JC3248W535: the `--bench` build ran 34 of 34 scenes (main redraw 51.0 ms, 50.5 in the
+        last baseline); the normal build answers `bench` with "Unrecognized command" and
+        `bench.py` stops with the build command.
   - [x] The analog clock face drawn by hand instead of `lv_meter`: in the Windows version only
         edge pixels differ (0.6 %); a tick costs 4.7 instead of 22 ms on the WT32.
 - [ ] The WT32's render times move by 20 to 30 % between builds of the same code (code placement

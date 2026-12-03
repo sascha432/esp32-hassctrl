@@ -1,0 +1,13 @@
+menu "hassctrl rendering benchmark"
+
+config HC_BENCH
+    bool "Rendering benchmark (benchmark mode, console bench)"
+    depends on HC_DEV_CONSOLE
+    default n
+    help
+        The benchmark mode of docs/benchmark.md: `bench start` restarts the panel into the
+        screens on sample data with the benchmark dashboard, `bench run` runs the scenes. Off in
+        every board, so a normal firmware holds none of it (about 90 KB of flash and 1.5 KB of
+        internal RAM); `tools/build.py <board> --bench` builds with it (sdkconfig.bench).
+
+endmenu
