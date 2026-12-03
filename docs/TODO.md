@@ -210,10 +210,21 @@ Open:
 - [x] ~~Faster than 680 ms, if a remote needs it~~: dropped 2026-10-17. The remote was cancelled
       (2026-10-11) and nothing sleeps. The panels run on mains for months without a restart, so
       the boot scan (3.4 to 4.1 s) doesn't need speeding up either.
-- [ ] Long-run check (the firmware is two weeks old, no uptime record yet): run one panel for
-      a few weeks and log free heap and largest free block (`mem` on the console) at intervals,
-      restart the router and Home Assistant once in between, and check that both reconnect.
-      Past 49.7 days the 32-bit millisecond counters wrap; check the code for them before then.
+- [x] ~~Long-run check~~ (run one panel for weeks, log `mem`, restart the router and Home
+      Assistant in between): not run (your call 2026-12-03).
+- [x] The 32-bit time counters that wrap after 49.7 days (2026-12-03), verified by reading the
+      code, no run: every `xTaskGetTickCount()`, `lv_tick_get()` and 32-bit cut of
+      `esp_timer_get_time()` in the firmware and the libraries it adds (sendspin-cpp, the WebSocket
+      client: 64 bit). Deadlines are signed differences checked at least once a second (network)
+      or within their state, durations unsigned differences, the audio's 32-bit µs send time is
+      made whole against 64 bit (host test across its 71-minute wrap); hass, the web server and
+      AirPlay count in 64 bit or signed. One defect: 49.7 days after the last touch (or motion)
+      the screen's idle time wrapped to 0 and a dimmed screen came back to full brightness. Fixed,
+      the idle time stops at 2 days (`power.cpp`); built for the S3 and the WT32, not flashed yet.
+      Left as they are, cosmetic and at most once per 49.7 days: a camera tile's picture asked
+      again up to 60 s late after a panel open that long, the Home Assistant strip hidden 10 s
+      after a failure that long, one long-press repeat step skipped. Rule in architecture.md
+      section 11.
 
 ## Step 4: first setup, Settings and web server
 
@@ -1184,8 +1195,10 @@ Your report of the first version (2026-10-09):
 - [x] The board restarted when the alarm preview of a sound on the card started at full volume
       (2026-10-23); the same file at 62 % played. The supply: a cheap USB cable (your answer,
       2026-10-23), not the card.
-- [ ] Alarm sound names with letters outside ASCII ("Krypton Ä" on the card) show a box: the
-      Montserrat fonts have ASCII only.
+- [x] Alarm sound names with letters outside ASCII ("Krypton Ä" on the card) showed a box: the
+      Montserrat fonts have ASCII only. Fixed by the text fonts of 2026-10-23 (section "Text
+      fonts"), and FATFS hands names over as UTF-8 on both card boards. Checked 2026-12-03 in the
+      simulator with a sound "Krypton Ä" at 480x320, 320x480 and 480x800.
 - [x] SD card on the JC3248W535 (2026-10-25, your request): the SPI-wired slot as SDMMC 1 bit
       (CLK 12, CMD 11, D0 13, D3 10 held high); a 512 MB card mounted at 40 MHz, `sd ls` lists it. Working (your
       check); the kitchen P4 with the changed driver works too (2026-10-25).
@@ -1896,9 +1909,10 @@ docs/architecture.md section 9.6 (AirPlay), guide [home-assistant/airplay.md](ho
 - [x] Playback from your iPhone on all devices (your report 2026-11-29: JC3248W535, the kitchen and
       the hallway JC4880P443C). The two P4 units were switched on with `/api/airplay enabled=1` on
       2026-11-29 (off by default); their `_raop._tcp` answers and RTSP port 5000 checked from the PC.
+- [x] Sendspin and AirPlay taking over from each other with your Music Assistant (your report
+      2026-11-29: takeover works).
 - [ ] With your iPhone or Mac: the Music app (compressed ALAC from Apple's encoder), its remote
-      control (play/pause, next and the volume from the panel), a second sender taking over,
-      Sendspin and AirPlay taking over from each other with your Music Assistant.
+      control (play/pause, next and the volume from the panel), a second sender taking over.
 - [x] JC4880P443C, kitchen and hallway: built, updated over Wi-Fi 2026-11-29, playback confirmed
       by you the same day.
 - [ ] With a slow first timing answer (the PC's test sender: 50 to 100 ms) the clock still moves
@@ -2245,9 +2259,10 @@ Dashboard ([architecture.md](architecture.md) section 5):
 
 ## Next steps
 
-State as of 2026-11-25. The firmware runs on the WT32-SC01, the JC3248W535 and the
+State as of 2026-12-03. The firmware runs on the WT32-SC01, the JC3248W535 and the
 JC4880P443C; what is left of the bring-up is listed in the "Step" sections above. Sendspin
-(Music Assistant's player) runs on the JC3248W535 and the JC4880P443C (section "Sendspin").
+(Music Assistant's player) and AirPlay run on the JC3248W535 and the JC4880P443C (sections
+"Sendspin" and "AirPlay receiver").
 
 - [x] Time page (built 2026-10-21, ported from pixeled, [ui/web/web-app.md](ui/web/web-app.md)
       section 4): fixed zone or Home Assistant's, two SNTP servers, `/api/time`, backup section

@@ -119,6 +119,9 @@ code: `sound.hpp`/`sound.cpp`, played through the `Backend`.
 * The touch that wakes a screen that is off only wakes it: a blocker on `lv_layer_sys()` takes it
   (`power.cpp`), so nothing under the finger acts.
 * Every touch, typing included, restarts the dim and off timers and Settings' 5 minute timeout.
+* The idle time stops at 2 days, longer than the longest Screen off (24 h): LVGL counts it in
+  32-bit milliseconds, which would wrap to 0 after 49.7 days without a touch (or motion, with Wake
+  on motion) and wake the screen.
 
 ## 5. Controllers
 

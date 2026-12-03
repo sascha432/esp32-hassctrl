@@ -17,6 +17,9 @@ constexpr uint32_t kFadeStepMs = 20;
 constexpr float kAutoSmoothing = 0.1f;
 // the backlight comes on with the first frame on the panel, at the latest after this long
 constexpr uint32_t kFirstFrameTimeoutMs = 1000;
+// LVGL's time stamps are 32-bit milliseconds: 49.7 days after the last touch the idle time would
+// wrap to 0 and wake the screen. It stops at 2 days, longer than the longest Screen off (24 h).
+constexpr uint32_t kIdleCapMs = 2u * 24u * 3600u * 1000u;
 
 enum class State : uint8_t {
     Active,
@@ -193,8 +196,18 @@ State wanted(uint32_t idle_ms, const DisplaySettings &s)
     return State::Active;
 }
 
+// Keeps a time stamp at most kIdleCapMs old, so the time since it does not wrap.
+void cap_age(uint32_t &stamp)
+{
+    if (lv_tick_elaps(stamp) > kIdleCapMs) {
+        stamp = lv_tick_get() - kIdleCapMs;
+    }
+}
+
 void on_check(lv_timer_t *)
 {
+    cap_age(g.disp->last_activity_time); // what lv_disp_get_inactive_time() counts from
+    cap_age(g.motion_at);
     if (!g.lit && lv_tick_elaps(g.started) >= kFirstFrameTimeoutMs) {
         LV_LOG_WARN("no frame after %lu ms, backlight on", static_cast<unsigned long>(kFirstFrameTimeoutMs));
         light();

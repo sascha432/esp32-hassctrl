@@ -7,6 +7,13 @@ gone under Removed. Updated in the same commit as the change ([CLAUDE.md](../CLA
 
 ## Unreleased (0.1.0)
 
+### 2026-12-03
+
+Fixed
+
+* A dimmed screen no longer comes back to full brightness 49.7 days after the last touch or
+  motion (the idle time wrapped to 0).
+
 ### 2026-11-28
 
 Added

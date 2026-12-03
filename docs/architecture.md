@@ -1663,4 +1663,9 @@ esp32-hassctrl/
 * The dashboard lives in PSRAM: layout, entity states and the LVGL objects of the dashboard.
   Small values that are read often (flags, state bits, pending marks) sit in a separate compact
   array in internal RAM, indexed like the tiles or entities.
+* Time stamps: 32-bit milliseconds (`xTaskGetTickCount()` at 1000 Hz, `lv_tick_get()`) wrap after
+  49.7 days. They are compared only as differences (`now - start`, `lv_tick_elaps()`, a deadline as a
+  signed difference); a stamp that can grow that old is held at a cap (the screen's idle time in
+  `power.cpp`, the network's activity stamp). What may run longer takes `esp_timer_get_time()`
+  (64-bit, as the hass session does).
 * Comments explain why, not what. Behavior is specified in `docs/`, not in header comments.
