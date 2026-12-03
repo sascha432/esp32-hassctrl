@@ -17,6 +17,10 @@ namespace {
 
 constexpr uint32_t kRetryMaxMs = 60000;
 constexpr uint32_t kRssiCheckMs = 5000;
+// From the connect to the address: joining and the handshake take about a second, DHCP a few.
+// A router that lets the device in but never answers its DHCP request would leave it connecting
+// for good. ESP-IDF's lwIP asks again after 0.5, 1, 2 s and then every 4 s: 9 requests in 30 s.
+constexpr uint32_t kConnectTimeoutMs = 30000;
 // the hotspot of the first setup stays on this long after the first connection
 constexpr uint32_t kSetupHotspotMs = 15 * 60 * 1000;
 // failed attempts of the first setup (not a wrong password) before the hotspot comes back
@@ -148,6 +152,7 @@ void connect_to(const Candidate &candidate)
         return;
     }
     t.status.state = StaState::Connecting;
+    t.connect_timeout_at = now() + pdMS_TO_TICKS(kConnectTimeoutMs);
     if (t.fast_attempt) {
         ESP_LOGI(kTag, "connecting to '%s' at its last access point (channel %u), no scan", network.ssid,
                  candidate.channel);
@@ -286,7 +291,7 @@ void on_disconnected(uint8_t reason)
     // the next saved network; a connection that was up and broke may be tried again first. A
     // router that still holds the old connection of this device gets one more try first, else
     // a power cut moves the device to the next network for good. That first try is expected
-    // after a reset and is no error for the display.
+    // after a reset or a reconnect and is no error for the display.
     bool expected = false;
     if (t.status.state == StaState::Connecting && t.current >= 0) {
         const uint32_t bit = 1u << t.current;
@@ -309,6 +314,22 @@ void on_disconnected(uint8_t reason)
         setup_attempt_failed(is_auth_failure(reason));
     }
     schedule_retry();
+}
+
+// A failed attempt like a disconnect: the next saved network, the growing delay, the hotspot of
+// the first setup. The disconnect event comes in WaitingToRetry and changes nothing.
+void connect_timed_out()
+{
+    ESP_LOGW(kTag, "'%s': no address after %lu s, disconnecting", t.status.ssid,
+             static_cast<unsigned long>(kConnectTimeoutMs / 1000));
+    if (t.current >= 0) {
+        t.failed |= 1u << t.current;
+    }
+    t.fast_attempt = false;
+    set_error("no address from the router");
+    setup_attempt_failed(false);
+    schedule_retry();
+    esp_wifi_disconnect();
 }
 
 namespace {

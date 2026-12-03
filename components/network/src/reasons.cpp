@@ -20,6 +20,8 @@ bool may_pass_on_retry(uint8_t reason)
 {
     switch (reason) {
     case WIFI_REASON_AUTH_EXPIRE:
+    // with the right password too, now and then right after a reconnect (1 of 20, JC3248W535)
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
         return true;
     default:
         return false;

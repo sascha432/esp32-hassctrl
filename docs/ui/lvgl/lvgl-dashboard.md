@@ -60,7 +60,7 @@ closes it.
 | Message | Shown while | Removed when |
 | --- | --- | --- |
 | Wi-Fi error, such as "Wi-Fi: wrong password" | the error exists | the error is gone |
-| "Scanning for Wi-Fi ..." / "Connecting to Home-Net ..." | the device scans or connects | connected, or replaced by an error |
+| "Scanning for Wi-Fi ..." / "Connecting to Home-Net ..." | the device scans or connects | connected, or replaced by an error ("no address from the router" after 30 s without an address) |
 | Home Assistant error, such as "Home Assistant: the host does not answer" (after Wi-Fi problems, once it lasts 10 s, so a reconnect or a restart of Home Assistant does not flash it; a tap opens its Settings page) | the error exists | connected again |
 | "Swipe down from the top for Settings" | after the first setup | the first pull-down once the onboarding is complete: Wi-Fi up and Home Assistant connected (while the start screen offers "Set up Home Assistant" the hint stays). Stored, so it does not come back after a restart. A tap leaves it in place |
 | Event messages of `overlay::show()`, one short line, the reason in the log: "Stream stopped, retrying", "Stream loading ..." and "⟳ Stream failed: <reason>" (the camera view, [lvgl-camera.md](lvgl-camera.md) section 2), "Changes not saved", "Tile not removed", "Edit dropped" (the edit mode, section 7) | 5 s; the stream's until its state changes, "Stream failed" until a try (every 10 s, or a tap) reaches the server; before the state messages, a newer one replaces it | the time is over, or a tap (on "Stream failed": one more try) |

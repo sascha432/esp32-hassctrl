@@ -790,11 +790,21 @@ different major version on the two chips is a mismatch.
 * A router with WPA3 and protected management frames keeps the connection of a device that
   was reset (button, power) for a few seconds and does not answer its new login in time
   (reason 2). The first retry comes after 1 s for that reason, and it goes to the same network:
-  reason 2 does not count as a failed attempt the first time in a round. Without that, a power cut moved the device to the next saved
-  network for good (T4, 2026-10-07: 9 of 10 hard resets got reason 2 at the first attempt, the
-  second attempt always worked). A network saved without a password makes the driver look for an
-  open network; against a secured one that ends in reason 210, shown as "the network needs a
+  reason 2 does not count as a failed attempt the first time in a round. Without that, a power
+  cut moved the device to the next saved network for good (T4, 2026-10-07: 9 of 10 hard resets
+  got reason 2 at the first attempt, the second attempt always worked). Reason 15 (the 4-way
+  handshake timed out) gets the same second try: with the right password it comes now and then
+  right after a reconnect (JC3248W535, 2026-12-03: 1 of 20, shown as "wrong Wi-Fi password",
+  the device went to network 2). A wrong password fails the second try as well, and that one
+  shows the error. A network saved without a password makes the driver look for an open
+  network; against a secured one that ends in reason 210, shown as "the network needs a
   password, add it again". Passwords of 1 to 7 characters are refused when a network is saved.
+* An attempt without an address 30 s after the connect has failed (`kConnectTimeoutMs`,
+  `station.cpp`), like a refused one: the error "no address from the router", the next saved
+  network, the growing delay. Without the limit a router that lets the device in but never
+  answers its DHCP request kept it at "connecting" until a restart. `tools/test_wifi.py` plays
+  that router with the console's `wifi dhcp off`, or blocks the device at a real DHCP server
+  (`--block`, `--unblock`; JC3248W535, 2026-12-03: also after a restart, both networks given up).
 * Modem sleep (`WIFI_PS_MIN_MODEM`): every packet waits for the next beacon (ping 107 ms
   average, single requests up to seconds on the T4), without it 19 ms. JC3248W535 with the
   screen off: 120 mA without, 93 mA with modem sleep (2026-10-23). The network task turns it on
@@ -1602,6 +1612,7 @@ esp32-hassctrl/
     host_test.py, sim.py, msvc.py      host tests, Windows version (msvc.py finds MSVC, cmake, ninja)
     test_gestures.py                   timed taps on the tiles in the Windows version
     test_dashboard.py, test_web.py     tests against a device
+    test_wifi.py                       Wi-Fi without an address, reconnects in a row (serial console)
     screenshot.py                      the screen over the serial console (uidebug)
     build_icons.py, build_logo.py, build_sounds.py, build_timezones.py, gen_recovery_font.py
                                        generated files, committed

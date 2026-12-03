@@ -107,8 +107,9 @@ new boards: [docs/adding-a-board.md](docs/adding-a-board.md), Home Assistant set
 **Development**
 
 - A Windows version of the UI with sample states and scripted screenshots, host tests on MSVC for
-  the pure components, a serial console with screenshots, virtual taps and (a build option) the
-  stack use of every task, one build script for every board and app.
+  the pure components, a serial console with screenshots, virtual taps, Wi-Fi tests (a router that
+  hands out no address, reconnects in a row) and (a build option) the stack use of every task, one
+  build script for every board and app.
 - Board variants: a folder per unit changes the options a board has (pins,
   sensor calibration, config); the board in the repository is the example.
 - A rendering benchmark on a fixed dashboard and sample data, run over the serial console, the
@@ -259,7 +260,9 @@ python tools/build_fs.py wt32_sc01 -p COM9
 The ports of the developer's boards: WT32-SC01 COM9, JC3248W535 COM10, JC4880P443C COM11 (the hallway unit `jc4880p443c.hallway` COM15),
 TTGO T4 COM13. `python tools/screenshot.py COM9 out.png` takes a screenshot of a running board
 over the serial console, `python tools/bench.py wt32_sc01 -p COM9` runs the rendering benchmark
-([docs/benchmark.md](docs/benchmark.md)).
+([docs/benchmark.md](docs/benchmark.md)), `python tools/test_wifi.py -p COM10` checks that a
+Wi-Fi attempt without an address is given up and retried (the connection drops for a minute or two),
+`--reconnects 20` that 20 reconnects in a row come back on the same network.
 
 ## Web UI
 

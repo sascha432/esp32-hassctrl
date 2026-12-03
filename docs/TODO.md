@@ -225,6 +225,28 @@ Open:
       again up to 60 s late after a panel open that long, the Home Assistant strip hidden 10 s
       after a failure that long, one long-press repeat step skipped. Rule in architecture.md
       section 11.
+- [x] Joined, but no address (2026-12-03): a router that lets the device in and never answers
+      its DHCP request left it at "connecting" until a restart, the network task had no limit
+      for it. Now the attempt fails after 30 s ("no address from the router") and the retries
+      follow. JC3248W535 with `tools/test_wifi.py` (console `wifi dhcp off`): the old firmware
+      stayed at "connecting" (FAIL after 50 s); the new one gave up after 31 s, went to network
+      2, started the round over after both, waited 2, 4, 8 s, and connected at once when DHCP
+      answered again (PASS). Then against the real DHCP server, its answers to the device dropped
+      by a firewall rule (`--block`): after a reconnect, and after a restart (the case first
+      reported) with both networks blocked, each attempt given up after 30 s, connected 3.7 s
+      after the block ended (PASS both).
+- [x] Reason 15 right after `wifi reconnect` (2026-12-03): the first attempt at network 1 (WPA3,
+      PMF) now and then ended in a 4-way handshake timeout with the right password. The screen
+      said "wrong Wi-Fi password", the network counted as failed and the device went to network
+      2. Now reason 15 gets the same second try as reason 2. JC3248W535, `tools/test_wifi.py
+      --reconnects`: old firmware 1 of 20 on network 2 (FAIL); new one 40 of 40 back on network
+      1, the one reason 15 among them retried without an error (PASS).
+- [ ] A wrong password with the second try: two reason 15 in a row, the error after the second,
+      then the next saved network. Not run on a board yet: no network with a known password the
+      S3 can use for a wrong one (the WT32 or the P4 with its hotspot on, or a 2.4 GHz hotspot).
+- [x] `tools/build.py` from a PowerShell started in Git Bash (2026-12-03): idf.py exits 0 without
+      building when MSYSTEM is set, and the old binary was flashed. build.py drops MSYSTEM now;
+      checked both ways (old: binary unchanged after a source change; new: rebuilt and flashed).
 
 ## Step 4: first setup, Settings and web server
 

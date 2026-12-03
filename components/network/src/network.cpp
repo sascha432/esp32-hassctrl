@@ -296,6 +296,9 @@ void handle_timers()
     if (t.status.state == StaState::WaitingToRetry && reached(t.retry_at)) {
         start_connect();
     }
+    if (t.status.state == StaState::Connecting && reached(t.connect_timeout_at)) {
+        connect_timed_out();
+    }
     if (t.status.state == StaState::Connected && reached(t.rssi_check_at)) {
         check_signal();
     }
@@ -317,6 +320,9 @@ TickType_t next_wait()
     };
     if (t.status.state == StaState::WaitingToRetry) {
         consider(t.retry_at);
+    }
+    if (t.status.state == StaState::Connecting) {
+        consider(t.connect_timeout_at);
     }
     if (t.status.state == StaState::Connected) {
         consider(t.rssi_check_at);

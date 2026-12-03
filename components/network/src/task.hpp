@@ -118,6 +118,8 @@ struct Task {
     bool fast_allowed = false;
     // start of the running connection attempt, including its scan
     TickType_t connect_started = 0;
+    // a Connecting attempt without an address at this tick has failed (connect_to)
+    TickType_t connect_timeout_at = 0;
     // the next connection scan tries this saved network first, once (add_network connect_now)
     int prefer = -1;
     // what keeps the modem awake (AwakeHold bits); the screen is on at the start
@@ -177,6 +179,8 @@ void disconnect_on_purpose();
 void on_scan_done();
 void on_disconnected(uint8_t reason);
 void on_got_ip(uint32_t ip);
+// no address in time: the attempt failed, a retry follows
+void connect_timed_out();
 // roaming: a weak signal for a while scans for a better access point
 void check_signal();
 

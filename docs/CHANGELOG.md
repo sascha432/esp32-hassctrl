@@ -9,8 +9,19 @@ gone under Removed. Updated in the same commit as the change ([CLAUDE.md](../CLA
 
 ### 2026-12-03
 
+Added
+
+* Console `wifi dhcp off|on` and `tools/test_wifi.py`: a router that hands out no address (or a
+  block at the real DHCP server), and reconnects in a row.
+
 Fixed
 
+* Wi-Fi no longer stays at "connecting" when the router lets the device in but hands out no
+  address: after 30 s the attempt fails ("no address from the router") and the next one follows.
+* A reconnect no longer shows "wrong Wi-Fi password" now and then and moves to the next network:
+  reason 15 gets a second try at the same network first.
+* `tools/build.py` builds again from a PowerShell started in Git Bash; idf.py did nothing there
+  and the old binary was flashed.
 * A dimmed screen no longer comes back to full brightness 49.7 days after the last touch or
   motion (the idle time wrapped to 0).
 

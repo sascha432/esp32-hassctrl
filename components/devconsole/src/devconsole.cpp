@@ -20,6 +20,7 @@
 #include "esp_console.h"
 #include "esp_heap_caps.h"
 #include "esp_memory_utils.h"
+#include "esp_netif.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #if CONFIG_HC_AUDIO
@@ -220,7 +221,20 @@ int cmd_wifi(int argc, char **argv)
     if (std::strcmp(sub, "reconnect") == 0) {
         return check(net::reconnect());
     }
-    return usage("wifi [status|list|add|connect|remove|up|down|policy|scan|results|reconnect]");
+    if (std::strcmp(sub, "dhcp") == 0) {
+        // developer (tools/test_wifi.py): off acts like a router that lets the device in but hands
+        // out no address, from the next connect until 'on' or a restart
+        const bool off = argc == 3 && std::strcmp(argv[2], "off") == 0;
+        if (argc != 3 || (!off && std::strcmp(argv[2], "on") != 0)) {
+            return usage("wifi dhcp off|on   (off: no address from the router until 'on' or a restart)");
+        }
+        esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+        if (sta == nullptr) {
+            return check(ESP_ERR_INVALID_STATE);
+        }
+        return check(off ? esp_netif_dhcpc_stop(sta) : esp_netif_dhcpc_start(sta));
+    }
+    return usage("wifi [status|list|add|connect|remove|up|down|policy|scan|results|reconnect|dhcp]");
 }
 
 // The Wi-Fi coprocessor (ESP32-C6 of the JC4880P443C): its firmware version, and an update from
@@ -1828,7 +1842,7 @@ void init_console()
 void register_commands()
 {
     esp_console_register_help_command();
-    add("wifi", "Wi-Fi: status, saved networks, scan, reconnect", "[status|list|add|connect|remove|up|down|policy|scan|results|reconnect]",
+    add("wifi", "Wi-Fi: status, saved networks, scan, reconnect", "[status|list|add|connect|remove|up|down|policy|scan|results|reconnect|dhcp]",
         cmd_wifi);
     add("hotspot", "turn the hotspot on or off, or give it a new password", "on|off|password", cmd_hotspot);
     add("c6", "Wi-Fi coprocessor: firmware version, update from a URL or the free app slot",

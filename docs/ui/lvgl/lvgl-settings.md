@@ -331,7 +331,10 @@ which replaces a confirmation field.
 +------------------------------------------------------------+
 ```
 
-A failure names the reason from the Wi-Fi driver (wrong password, network not found, no answer):
+A failure names the reason from the Wi-Fi driver (wrong password, network not found, no answer),
+or "no address from the router" when the device got in but had no address after 30 s. A wrong
+password shows after the second try; a first refusal right after a reset or a reconnect is
+retried without a message:
 
 ```
 +------------------------------------------------------------+

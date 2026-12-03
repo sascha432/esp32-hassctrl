@@ -104,6 +104,9 @@ def main() -> None:
     if not args or args[0] in ("-h", "--help"):
         print(__doc__)
         sys.exit(0 if args else 2)
+    # A PowerShell started from Git Bash inherits MSYSTEM. With it idf.py only warns "MSys/Mingw is
+    # no longer supported" and exits 0 without building, and the old binary would be flashed.
+    os.environ.pop("MSYSTEM", None)
 
     board = args.pop(0)
     app = "main"
