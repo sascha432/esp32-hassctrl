@@ -2310,7 +2310,11 @@ JC4880P443C; what is left of the bring-up is listed in the "Step" sections above
         variant 90 KB (it had the mode and the sample backend without the console). Checked on
         the JC3248W535: the `--bench` build ran 34 of 34 scenes (main redraw 51.0 ms, 50.5 in the
         last baseline); the normal build answers `bench` with "Unrecognized command" and
-        `bench.py` stops with the build command.
+        `bench.py` stops with the build command. On the devices 2026-12-03 (your request): the
+        JC3248W535 over USB, `test_web.py` 127 of 127; the hallway (.233) and kitchen (.213) P4
+        over Wi-Fi with `tools/update.py`, firmware only (no web change since their image of the
+        morning): both back with the new build, Wi-Fi and Home Assistant connected, their files
+        as before (480 and 348 KB).
   - [x] The analog clock face drawn by hand instead of `lv_meter`: in the Windows version only
         edge pixels differ (0.6 %); a tick costs 4.7 instead of 22 ms on the WT32.
 - [ ] The WT32's render times move by 20 to 30 % between builds of the same code (code placement
