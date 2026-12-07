@@ -109,7 +109,8 @@ new boards: [docs/adding-a-board.md](docs/adding-a-board.md), Home Assistant set
 - A Windows version of the UI with sample states and scripted screenshots, host tests on MSVC for
   the pure components, a serial console with screenshots, virtual taps, Wi-Fi tests (a router that
   hands out no address, reconnects in a row) and (a build option) the stack use of every task, one
-  build script for every board and app.
+  build script for every board and app; serial flashing at 921600 with retries, flash reads in
+  checked pieces (`tools/flash_read.py`, also for backups).
 - Board variants: a folder per unit changes the options a board has (pins,
   sensor calibration, config); the board in the repository is the example.
 - A rendering benchmark on a fixed dashboard and sample data, run over the serial console, the
@@ -248,6 +249,13 @@ python tools/build.py wt32_sc01 -p COM9 flash monitor
 
 Flashing the recovery app also resets the boot selection: the device starts the recovery app
 until a main firmware is flashed or uploaded.
+
+The build script and `tools/build_fs.py -p` run at 921600 baud unless `-b` or `ESPBAUD` says
+otherwise, and try a failed serial step up to 3 times. Every write is checked by the board's MD5;
+reads are what a noisy link damages, so `build_fs.py` reads the board's files (to keep the
+dashboard) with `tools/flash_read.py`, 16 KB at a time, each piece checked and read again when
+damaged. It also makes backups: `python tools/flash_read.py -p COM9 0 0x400000 backup.bin` (the
+whole 4 MB) or `python tools/flash_read.py -p COM9 storage storage.bin` (a partition).
 
 **Firmware and web UI go together.** The dashboard editor of the web UI (`web/dashboard.js`)
 copies rules of the firmware (the placement of the tiles, the sizes of a kind, the kinds of the

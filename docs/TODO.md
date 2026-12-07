@@ -2317,6 +2317,18 @@ JC4880P443C; what is left of the bring-up is listed in the "Step" sections above
         as before (480 and 348 KB).
   - [x] The analog clock face drawn by hand instead of `lv_meter`: in the Windows version only
         edge pixels differ (0.6 %); a tick costs 4.7 instead of 22 ms on the WT32.
+- [x] Serial flashing at full speed (2026-12-07, from pixeled's commit 9aab48e; your request): `build_fs.py -p`
+      read and wrote the storage partition at parttool's 115200 (no reason recorded; `build.py` had
+      921600 for the firmware since 2026-10-08, `build_fs.py` never got it), the recovery app went at
+      idf.py's 460800. Now 921600 (`-b`, `ESPBAUD`), every serial step tried up to 3 times, the read
+      through `tools/flash_read.py` (16 KB pieces, each checked by MD5). Checked on the JC3248W535
+      (COM10, your choice; its USB-Serial/JTAG ignores the baud rate, so the same speed as before:
+      2944 KB read in 21 to 26 s, parttool's single read 29 s): `flash_read.py`'s copy byte for byte
+      the same as parttool's, 0 pieces read again; `build_fs.py -p` kept `dashboard.json`, wrote at
+      921600 with the hash verified, the read-back has the same 14 files (MD5); `build.py --app
+      recovery -p COM10 flash` at `-b 921600`, then the main firmware: boots `main`, confirmed, Wi-Fi
+      and Home Assistant connected, dashboard revision 48. The gain is on the UART boards (WT32:
+      the firmware write went from 130 to 770 kbit/s with 921600 on 2026-10-08).
 - [ ] The WT32's render times move by 20 to 30 % between builds of the same code (code placement
       in the flash cache, [benchmark.md](benchmark.md) section 6; found 2026-10-17). Measure render
       changes on the JC3248W535 or the P4; or find which LVGL functions to pin in IRAM so the

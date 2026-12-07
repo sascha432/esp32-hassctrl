@@ -7,6 +7,14 @@ gone under Removed. Updated in the same commit as the change ([CLAUDE.md](../CLA
 
 ## Unreleased (0.1.0)
 
+### 2026-12-07
+
+Changed
+
+* Serial flashing at 921600 everywhere, each step tried up to 3 times (from pixeled): `build_fs.py -p`
+  wrote and read the web image at 115200 (reads now through the new `tools/flash_read.py`, in
+  checked 16 KB pieces), `build.py --app recovery` flashed at 460800; `-b` or `ESPBAUD` sets another rate.
+
 ### 2026-12-03
 
 Added

@@ -4,7 +4,8 @@ board built with CONFIG_HC_AUDIO_MP3, the sounds of sounds/ (docs/architecture.m
 
     python tools/build_fs.py <board>                 build/<board>/fs/storage.bin
     python tools/build_fs.py <board> -p COM9         and write it to the board over serial, keeping
-                                                     the board's own files (the dashboard)
+                                                     the board's own files (the dashboard); -b sets
+                                                     the baud rate (else ESPBAUD, else 921600)
     python tools/build_fs.py <board> -p COM9 --fresh the same without keeping anything
     python tools/build_fs.py <board> --device 192.168.0.233
                                                      and upload it over the network, keeping
@@ -19,9 +20,10 @@ options and the audio options come from the firmware's build/<board>/main/sdkcon
 firmware is built first. Upload it on the System page of the web UI, or with tools/update.py
 <device> filesystem <image>.
 
-The image replaces the whole partition. With -p the partition of the board is read first and
-every file outside /www and /sounds (dashboard.json) goes into the new image, so a web UI update keeps the
-dashboard. With --device the same files come from the device's /api/fs/files.zip (login as
+The image replaces the whole partition. With -p the partition of the board is read first
+(tools/flash_read.py: in checked pieces, so a noisy link gets through at full speed) and every file
+outside /www and /sounds (dashboard.json) goes into the new image, so a web UI update keeps the
+dashboard. The write is checked by the board's MD5 and tried up to 3 times. With --device the same files come from the device's /api/fs/files.zip (login as
 tools/update.py: --user, --password or HC_PASSWORD), and the image goes up as with update.py; a
 file the device could not read stops it, nothing is uploaded. An upload through the web UI or
 `update.py ... filesystem --fresh` keeps nothing: export the dashboard first.
@@ -158,21 +160,38 @@ def stage_sounds(root: Path) -> list[tuple[str, int, int]]:
     return files
 
 
-def parttool(port: str, *arguments: str) -> None:
-    idf = os.environ.get("IDF_PATH")
-    if not idf:
+# esptool's baud rate when neither -b nor ESPBAUD gives one, as tools/build.py (parttool.py's own
+# default is 115200)
+DEFAULT_BAUD = "921600"
+# a serial write that fails (a damaged answer of the board) is tried again
+SERIAL_TRIES = 3
+
+
+def idf_python() -> str:
+    if not os.environ.get("IDF_PATH"):
         fail("IDF_PATH is not set, run the ESP-IDF activation script first")
     python = os.environ.get("IDF_PYTHON_ENV_PATH")
-    python = str(Path(python) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")) if python else sys.executable
-    tool = Path(idf) / "components" / "partition_table" / "parttool.py"
-    subprocess.run([python, str(tool), "--port", port, *arguments], check=True)
+    return str(Path(python) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")) if python else sys.executable
 
 
-def keep_device_files(port: str, out_dir: Path, root: Path) -> list[str]:
+def parttool(port: str, baud: str, *arguments: str) -> None:
+    python = idf_python()  # first: it says when IDF_PATH is missing
+    tool = Path(os.environ["IDF_PATH"]) / "components" / "partition_table" / "parttool.py"
+    for attempt in range(1, SERIAL_TRIES + 1):
+        if subprocess.run([python, str(tool), "--port", port, "--baud", baud, *arguments]).returncode == 0:
+            return
+        if attempt < SERIAL_TRIES:
+            print(f"build_fs.py: parttool.py failed, trying again ({attempt + 1} of {SERIAL_TRIES})", flush=True)
+    fail(f"parttool.py failed {SERIAL_TRIES} times")
+
+
+def keep_device_files(port: str, baud: str, out_dir: Path, root: Path) -> list[str]:
     """Reads the board's storage partition and copies every file outside www/ into root."""
     device_image = out_dir / "device.bin"
     device_root = out_dir / "device"
-    parttool(port, "read_partition", "--partition-name", "storage", "--output", str(device_image))
+    reader = [idf_python(), str(ROOT / "tools" / "flash_read.py"), "-p", port, "-b", baud, "storage", str(device_image)]
+    if subprocess.run(reader).returncode != 0:
+        fail("the board's storage partition could not be read, nothing written (--fresh writes without it)")
     if device_root.exists():
         shutil.rmtree(device_root)
     result = subprocess.run([str(littlefs_tool()), "extract", str(device_image), str(device_root),
@@ -217,6 +236,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("board", help="the name given to tools/build.py, a variant included (wt32_sc01.kitchen)")
     parser.add_argument("-p", "--port", help="write the image to the board over this serial port")
+    parser.add_argument("-b", "--baud", default=os.environ.get("ESPBAUD") or DEFAULT_BAUD,
+                        help="with -p: the baud rate (else ESPBAUD, else 921600)")
     parser.add_argument("--device", help="upload the image over the network to this address or host name")
     parser.add_argument("--user", default="admin", help="with --device: the web UI login")
     parser.add_argument("--password", help="with --device: else HC_PASSWORD or asked for")
@@ -243,7 +264,7 @@ def main() -> None:
     if has_mp3(sdkconfig):
         files += stage_sounds(root)
     if args.port and not args.fresh:
-        for name in keep_device_files(args.port, out_dir, root):
+        for name in keep_device_files(args.port, args.baud, out_dir, root):
             print(f"  kept from the board: {name}")
     if device is not None and not args.fresh:
         for name in keep_files_over_network(device, root):
@@ -259,7 +280,7 @@ def main() -> None:
     print(f"build_fs.py: {image.relative_to(ROOT)}")
 
     if args.port:
-        parttool(args.port, "write_partition", "--partition-name", "storage", "--input", str(image))
+        parttool(args.port, args.baud, "write_partition", "--partition-name", "storage", "--input", str(image))
     if device is not None:
         print(f"uploading {image.stat().st_size // 1024} KB ...")
         status, answer = device.request("/api/update/filesystem", data=image.read_bytes(), timeout=300,

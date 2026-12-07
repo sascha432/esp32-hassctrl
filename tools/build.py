@@ -38,7 +38,12 @@ factory partition, which holds the recovery app. This script writes the main fir
 with parttool.py and makes it the boot partition with otatool.py instead. The recovery app (and with it the
 bootloader and the partition table) has to be flashed once before. Both tools run esptool at
 115200 baud unless told otherwise; they get -b/--baud, else ESPBAUD, else 921600 (a USB-Serial/JTAG
-port ignores the baud rate).
+port ignores the baud rate). The recovery app's `idf.py flash` gets the same baud rate (idf.py's own
+default is 460800).
+
+The serial steps of a flash (idf.py's flash, parttool.py, otatool.py) are tried up to 3 times:
+each write is checked by the board's MD5, but the small reads of the tools (the partition table,
+otadata) and the board's answers fail on a noisy link; every step can be repeated.
 """
 
 import os
@@ -85,7 +90,7 @@ def port_of(args: list[str]) -> str | None:
     return os.environ.get("ESPPORT")
 
 
-# the baud rate of parttool.py and otatool.py when neither -b nor ESPBAUD gives one
+# the baud rate of the flash when neither -b nor ESPBAUD gives one
 DEFAULT_BAUD = "921600"
 
 
@@ -98,11 +103,19 @@ def baud_of(args: list[str]) -> str:
     return os.environ.get("ESPBAUD") or DEFAULT_BAUD
 
 
-def run(command: list[str]) -> None:
+# tries of a serial step (see above)
+SERIAL_TRIES = 3
+
+
+def run(command: list[str], tries: int = 1) -> None:
     print("+ " + " ".join(command), flush=True)
-    result = subprocess.run(command, cwd=ROOT)
-    if result.returncode != 0:
-        sys.exit(result.returncode)
+    for attempt in range(1, tries + 1):
+        result = subprocess.run(command, cwd=ROOT)
+        if result.returncode == 0:
+            return
+        if attempt < tries:
+            print(f"build.py: failed, trying again ({attempt + 1} of {tries})", flush=True)
+    sys.exit(result.returncode)
 
 
 def main() -> None:
@@ -183,20 +196,30 @@ def main() -> None:
         idf += ["-D", f"HC_VARIANT_DIR={variant_dir.as_posix()}"]
 
     actions = args or ["build"]
-    flash_main = app == "main" and any(a in FLASH_ACTIONS for a in actions)
+    flashing = any(a in FLASH_ACTIONS for a in actions)
     # the web UI image belongs to the main firmware (tools/build_fs.py)
     fs_image = [sys.executable, str(ROOT / "tools" / "build_fs.py"), name]
-    if not flash_main:
+    if not flashing:
         run(idf + actions)
         if app == "main" and "build" in actions:
             run(fs_image)
         return
+    before = [a for a in actions if a not in FLASH_ACTIONS and a != "monitor"]
+    baud = baud_of(actions)
+    port = port_of(actions)
+
+    if app != "main":
+        # the recovery app: built first, so that only the flash is tried again
+        run(idf + before + ([] if "build" in before else ["build"]))
+        flash = [a for a in actions if a in FLASH_ACTIONS]
+        run(idf + (["-p", port] if port else []) + ["-b", baud] + flash, tries=SERIAL_TRIES)
+        if "monitor" in actions:
+            run(idf + (["-p", port] if port else []) + ["monitor"])
+        return
 
     # main firmware: build, write ota_0, select it, then the remaining actions (monitor)
-    port = port_of(actions)
     if not port:
         fail("flashing the main firmware needs a port: -p COMx (or ESPPORT)")
-    before = [a for a in actions if a not in FLASH_ACTIONS and a != "monitor"]
     run(idf + before + ([] if "build" in before else ["build"]))
     run(fs_image)
 
@@ -207,9 +230,9 @@ def main() -> None:
     parttool = components / "partition_table" / "parttool.py"
     otatool = components / "app_update" / "otatool.py"
     image = build_dir / f"{PROJECT_NAMES[app]}.bin"
-    baud = baud_of(actions)
-    run([python, str(parttool), "--port", port, "--baud", baud, "write_partition", "--partition-name", "ota_0", "--input", str(image)])
-    run([python, str(otatool), "--port", port, "--baud", baud, "switch_ota_partition", "--slot", "0"])
+    run([python, str(parttool), "--port", port, "--baud", baud, "write_partition", "--partition-name", "ota_0", "--input", str(image)],
+        tries=SERIAL_TRIES)
+    run([python, str(otatool), "--port", port, "--baud", baud, "switch_ota_partition", "--slot", "0"], tries=SERIAL_TRIES)
 
     if "monitor" in actions:
         run(idf + ["-p", port, "monitor"])
